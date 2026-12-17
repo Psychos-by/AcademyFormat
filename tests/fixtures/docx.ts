@@ -95,7 +95,7 @@ const relationship = (id: string, type: string, target: string, external = false
 const rels = (xml: string) => `<Relationships xmlns="${opc}/relationships">${xml}</Relationships>`
 const mime = "application/vnd.openxmlformats-officedocument"
 
-export function fixture(id: "A" | "B" | "C"): Uint8Array {
+export function fixture(id: "A" | "B" | "C" | "AB"): Uint8Array {
   const files: Record<string, Uint8Array> = {}
   const links: string[] = []
   const types: string[] = []
@@ -105,7 +105,7 @@ export function fixture(id: "A" | "B" | "C"): Uint8Array {
     if (rel) links.push(relationship(rel, rel, path))
   }
   files["_rels/.rels"] = strToU8(rels(relationship("main", "officeDocument", "word/document.xml")))
-  const body = p(run(`Próba ${id}`)) + { A: thesis, B: tables, C: preservation }[id]
+  const body = p(run(`Próba ${id}`)) + { A: thesis, AB: thesis + tables, B: tables, C: preservation }[id]
   part("document.xml", `<w:document ${namespaces}><w:body>${body}</w:body></w:document>`,
     "wordprocessingml.document.main")
   part("styles.xml", `<w:styles ${namespaces}>` +
@@ -121,7 +121,7 @@ export function fixture(id: "A" | "B" | "C"): Uint8Array {
       <w:footnote w:id="1">${p("<w:r><w:footnoteRef/></w:r>" + run("Przypis."))}</w:footnote>
       </w:footnotes>`, "wordprocessingml.footnotes", "footnotes")
   }
-  if (id === "A") {
+  if (id === "A" || id === "AB") {
     links.push(relationship("link", "hyperlink", "https://example.org/", true))
     part("numbering.xml", `<w:numbering ${namespaces}>
       <w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/>

@@ -8,12 +8,8 @@ import { Assignment, Operation, Rule, StableId } from "@academy/core"
 type Report = Record<string,unknown>
 const cacheKey = z.string().min(1).max(256)
 const filename = z.string().min(1).max(255).regex(/^[^\x00-\x1f/\\]+$/)
-const request = z.strictObject({
-  notes:z.string().max(100_000), preset:z.enum(["custom","apa7","apa7-pl"]),
-  corrections:z.array(Assignment).max(20_000),
-  overrides:z.array(Rule.refine(r => r.source.kind === "override")).max(20_000),
-  confirmedHeaders:z.array(StableId).max(20_000), protectedIds:z.array(StableId).max(20_000),
-  acceptWarnings:z.boolean(), filenames:z.array(filename).max(20),
+const request = z.object({
+  notes:z.string().max(100_000), filenames:z.array(filename).max(20),
 })
 // Explicit serialization ensures array values use JSON rather than PG array syntax.
 function json(value:unknown) {
@@ -69,7 +65,7 @@ export class Store {
   }
 
   async migrate() {
-    const migrations = await Promise.all(["001","002"].map(version =>
+    const migrations = await Promise.all(["001","002","003"].map(version =>
       readFile(new URL("../migrations/"+version+".sql", import.meta.url), "utf8")))
     await this.#transaction(async db => {
       await db.query("SELECT pg_advisory_xact_lock(780015)")
@@ -123,21 +119,39 @@ export class Store {
     })
   }
 
-  enqueue(credential: string, input: Settings, parent?: string) {
+  enqueue(credential: string, input: Settings, parent?: string, requestId?:string) {
     const parsed = settings.parse(input)
     return this.#transaction(async db => {
       const owner = await this.#owner(db, credential)
+      if (requestId) {
+        const previous = (await db.query(`
+          SELECT r.id, (r.parent_id IS NOT DISTINCT FROM $3::uuid AND settings=$4::jsonb
+            AND r.id IN (s.current_id,s.job_id)) AS matches
+          FROM revisions r JOIN sessions s ON s.id=r.session_id
+          WHERE session_id=$1 AND request_id=$2`,[owner,requestId,parent,json(parsed)])).rows[0]
+        if (previous) {
+          if (!previous.matches) throw Error("Conflict")
+          return previous.id as string
+        }
+      }
+      const available = await db.query(`
+        SELECT 1 FROM sessions s LEFT JOIN revisions j ON j.id=s.job_id
+        WHERE s.id=$1 AND current_id IS NOT DISTINCT FROM $2::uuid
+          AND (job_id IS NULL OR j.state='FAILED')`,[owner,parent])
+      if (!available.rowCount) throw Error("Conflict")
       const guides = await this.#guides(db,owner,parsed.guides)
       const names = parsed.request?.filenames
       if (names && (names.length !== guides.length || guides.some((name,i) => names[i] !== name))) {
         throw Error("Unavailable")
       }
-      return required((await db.query<{id: string}>(`
-        INSERT INTO revisions(session_id,original_id,settings,parent_id)
-        SELECT session_id,id,$2,$3 FROM artifacts WHERE session_id=$1 AND kind='original'
+      const id = required((await db.query<{id: string}>(`
+        INSERT INTO revisions(session_id,original_id,settings,parent_id,request_id)
+        SELECT session_id,id,$2,$3,$4 FROM artifacts WHERE session_id=$1 AND kind='original'
           AND ($3::uuid IS NULL OR EXISTS (SELECT 1 FROM revisions
             WHERE session_id=$1 AND id=$3 AND state='READY'))
-        RETURNING id`, [owner, parsed, parent])).rows[0]).id
+        RETURNING id`, [owner, parsed, parent,requestId])).rows[0]).id
+      await db.query("UPDATE sessions SET job_id=$2 WHERE id=$1",[owner,id])
+      return id
     })
   }
 
@@ -162,39 +176,48 @@ export class Store {
   }
 
   async revision(credential: string, id: string) {
-    const row = required((await this.#db.query<{
-      id:string, state:string, settings:Settings, report:Report, parent_id:string|null, attempts:number
-    }>(`SELECT r.id,state,settings,report,parent_id,attempts
+    return required((await this.#db.query<{
+      id:string, state:string, report:Report, attempts:number
+    }>(`SELECT r.id,state,report,attempts
          FROM revisions r JOIN sessions s ON s.id=r.session_id
-         WHERE r.id=$1 AND credential_hash=$2 AND ${live}`,[id,hash(credential)])).rows[0])
-    row.settings = settings.parse(row.settings)
-    return row
+         WHERE r.id=$1 AND r.id IN (s.current_id,s.job_id) AND credential_hash=$2 AND ${live}`,
+      [id,hash(credential)])).rows[0])
   }
 
-  async progress(lease:string, state:"FORMATTING"|"VALIDATING"|"RENDERING"|"NEEDS_REVIEW", report:Report) {
-    const review = state === "NEEDS_REVIEW"
-    required((await this.#db.query(`UPDATE revisions SET state=$2,report=$3::jsonb,
-        lease=CASE WHEN $4 THEN NULL ELSE lease END,
-        lease_until=CASE WHEN $4 THEN NULL ELSE lease_until END
+  async status(credential:string) {
+    return required((await this.#db.query(`
+      SELECT current_id AS "currentId",job_id AS "jobId",change_count AS "changeCount",
+        (r.parent_id IS NOT NULL AND (job_id IS NULL OR j.state='FAILED')) AS "canUndo"
+      FROM sessions s LEFT JOIN revisions r ON r.id=current_id LEFT JOIN revisions j ON j.id=job_id
+      WHERE credential_hash=$1 AND ${live}`,[hash(credential)])).rows[0])
+  }
+
+  undo(credential:string, expected:string) {
+    return this.#transaction(async db=>{
+      const owner = await this.#owner(db,credential)
+      const moved = await db.query(`
+        UPDATE sessions s SET current_id=r.parent_id,job_id=NULL FROM revisions r
+        WHERE s.id=$1 AND current_id=$2 AND r.id=current_id AND r.parent_id IS NOT NULL
+          AND (job_id IS NULL OR EXISTS (SELECT 1 FROM revisions WHERE id=job_id AND state='FAILED'))
+        RETURNING current_id AS "currentId", change_count AS "changeCount"`,[owner,expected])
+      if (!moved.rowCount) throw Error("Conflict")
+      return moved.rows[0]
+    })
+  }
+
+  async progress(lease:string, state:"FORMATTING"|"VALIDATING"|"RENDERING", report:Report) {
+    required((await this.#db.query(`UPDATE revisions SET state=$2,report=$3::jsonb
       FROM sessions s WHERE s.id=session_id AND ${live} AND lease=$1 AND lease_until>clock_timestamp()
-      RETURNING revisions.id`,[lease,state,json(report),review])).rows[0])
+      RETURNING revisions.id`,[lease,state,json(report)])).rows[0])
   }
 
-  // A review is an edit to a pending decision. Its source files cannot change.
-  async resume(credential:string, id:string, input:Settings) {
-    const parsed = settings.parse(input)
-    required((await this.#db.query(`UPDATE revisions r SET state='QUEUED',settings=$3::jsonb,
-        attempts=0,report='{}'
-      FROM sessions s WHERE s.id=r.session_id AND credential_hash=$1 AND ${live}
-        AND r.id=$2 AND state='NEEDS_REVIEW' AND settings->'guides'=($3::jsonb)->'guides'
-        AND (settings#>'{request,filenames}') IS NOT DISTINCT FROM ($3::jsonb)#>'{request,filenames}'
-      RETURNING r.id`,[hash(credential),id,json(parsed)])).rows[0])
-  }
-
-  async retry(credential:string, id:string) {
-    required((await this.#db.query(`UPDATE revisions r SET state='QUEUED',report='{}'
-      FROM sessions s WHERE s.id=r.session_id AND credential_hash=$1 AND ${live}
-        AND r.id=$2 AND state='FAILED' AND attempts<3 RETURNING r.id`,[hash(credential),id])).rows[0])
+  retry(credential:string, id:string) {
+    return this.#transaction(async db=>{
+      const owner = await this.#owner(db,credential)
+      required((await db.query(`UPDATE revisions r SET state='QUEUED',report='{}'
+        FROM sessions s WHERE s.id=r.session_id AND s.id=$1 AND ${live}
+          AND r.id=$2 AND job_id=r.id AND state='FAILED' AND attempts<3 RETURNING r.id`,[owner,id])).rows[0])
+    })
   }
 
   async getCache(lease:string, key:string): Promise<unknown|undefined> {
@@ -227,7 +250,7 @@ export class Store {
       const owner = await this.#owner(db, credential)
       const row = required((await db.query<Artifact>(`
         SELECT a.* FROM artifacts a JOIN revisions r USING(session_id)
-        WHERE r.session_id=$1 AND r.id=$2 AND r.state='READY'
+        WHERE r.session_id=$1 AND r.id=$2 AND r.state='READY' AND r.id=(SELECT current_id FROM sessions WHERE id=$1)
           AND a.id=CASE $3::text WHEN 'document' THEN r.document_id
             WHEN 'preview' THEN r.preview_id WHEN 'originalPreview' THEN r.original_preview_id END`, [owner, revision, kind])).rows[0])
       return this.#read(row)
@@ -251,15 +274,16 @@ export class Store {
   }
 
   async inputs(lease: string) {
-    const row = required((await this.#db.query<Artifact & {settings:Settings}>(`
-      SELECT a.*,r.settings FROM revisions r JOIN sessions s ON s.id=r.session_id
+    const row = required((await this.#db.query<Artifact & {settings:Settings,prior:Report|null}>(`
+      SELECT a.*,r.settings,(SELECT report FROM revisions WHERE id=r.parent_id) AS prior
+      FROM revisions r JOIN sessions s ON s.id=r.session_id
       JOIN artifacts a ON a.id=r.original_id AND r.session_id=a.session_id
       WHERE lease=$1 AND lease_until > clock_timestamp() AND ${live}`, [lease])).rows[0])
     const guides = await this.#db.query<Artifact>(`
       SELECT * FROM artifacts WHERE session_id=$1 AND id=ANY($2::uuid[])
       ORDER BY array_position($2::uuid[],id)`, [row.session_id, row.settings.guides])
     if (guides.rowCount !== row.settings.guides.length) throw Error("Unavailable")
-    return { original: await this.#read(row), guides: await Promise.all(guides.rows.map(a => this.#read(a))) }
+    return { ...(row.prior ? {prior:row.prior} : {}), original: await this.#read(row), guides: await Promise.all(guides.rows.map(a => this.#read(a))) }
   }
 
   async renew(lease: string) {
@@ -286,11 +310,15 @@ export class Store {
       const doc = await this.#write(db, owner, "document", document)
       const pdf = await this.#write(db, owner, "preview", preview)
       const original = extra && await this.#write(db,owner,"preview",extra.originalPreview)
-      required((await db.query(`UPDATE revisions SET document_id=$2,preview_id=$3,
+      const published = required((await db.query(`UPDATE revisions SET document_id=$2,preview_id=$3,
         original_preview_id=$4,report=COALESCE($5::jsonb,report),
         state='READY',lease=NULL,lease_until=NULL FROM sessions s
         WHERE s.id=session_id AND lease=$1 AND lease_until>clock_timestamp() AND ${live}
+        AND s.job_id=revisions.id AND s.current_id IS NOT DISTINCT FROM revisions.parent_id
         RETURNING revisions.id`, [lease, doc, pdf, original, extra && json(extra.report)])).rows[0])
+      await db.query(`UPDATE sessions SET current_id=$2,job_id=NULL,
+        change_count=change_count+CASE WHEN current_id IS NULL THEN 0 ELSE 1 END
+        WHERE id=$1`,[owner,published.id])
     })
   }
 

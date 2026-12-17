@@ -22,18 +22,9 @@ export async function workOnce(store:Store, provider:AnalysisProvider, render = 
   try {
     const req = settings.request
     if (!req) throw Error("Missing request")
-    const {original,guides} = await store.inputs(lease)
-    const manuscript = await openManuscript(original,req.confirmedHeaders)
-    const {documentId,details} = manuscript
-    const locked = new Set(req.protectedIds)
-    const ids = new Set(manuscript.blocks.map(b=>b.id))
-    if (req.protectedIds.some(id=>!ids.has(id))) throw Error("Invalid protection")
-    // Inventory is pre-order. Word section boundaries come after their contents.
-    const blocks = manuscript.blocks.map((block,i)=>{
-      const parent = details[i]!.parentId
-      if ((parent && locked.has(parent)) || (block.sectionId && locked.has(block.sectionId))) locked.add(block.id)
-      return {...block,protected:block.protected || locked.has(block.id)}
-    })
+    const {original,guides,prior} = await store.inputs(lease)
+    const manuscript = await openManuscript(original)
+    const {documentId,details,blocks} = manuscript
     const extracted = await extractGuides(settings.guides.map((sourceId,i)=>({
       sourceId,filename:req.filenames[i]!,bytes:guides[i]!,
     })))
@@ -42,13 +33,13 @@ export async function workOnce(store:Store, provider:AnalysisProvider, render = 
       return guide.blocks
     })
     const notes = req.notes.split(/\r\n?|\n/).flatMap((text,i)=>text.trim()
-      ? [{text,source:{kind:"note",sourceId:"notes",line:i+1}}] : [])
+      ? [{text,source:{kind:"note",sourceId:digest(job.id),line:i+1}}] : [])
     stage = "analysis"
     session = new AnalysisSession({
       version:provider.version,
       async analyze(input) {
-        const scope = input.task === "structure" ? documentId : [settings.guides,req.notes,req.preset]
-        const key = digest(JSON.stringify(["analysis-v2",provider.version,scope,input]))
+        const scope = input.task === "structure" ? documentId : [job.id,settings.guides,req.notes]
+        const key = digest(JSON.stringify(["analysis-v3",provider.version,scope,input]))
         const cached = await store.getCache(lease,key)
         if (cached !== undefined) return cached
         const response = await provider.analyze(input)
@@ -57,28 +48,22 @@ export async function workOnce(store:Store, provider:AnalysisProvider, render = 
       },
     })
     const analysis = await session.analyze({documentId,details,blocks,requirements:[...requirements,...notes],
-      preset:req.preset,corrections:req.corrections,overrides:req.overrides})
+      prior:prior?.rules,previousRoles:prior?.assignments})
     // Never persist an incomplete or invalid provider response.
     for (const [key,response] of pending) await store.setCache(lease,key,response)
     const report = {...analysis,provider:provider.version,adapter:"docx-v1",originalHash:digest(original),
-      documentWarnings:manuscript.warnings,guideWarnings:extracted.map(g=>g.ok ? g.warnings : []),
+      documentWarnings:manuscript.warnings,
+      guides:prior?.guides ?? settings.guides.map((sourceId,i)=>({sourceId,filename:req.filenames[i]})),
+      guideWarnings:prior?.guideWarnings ?? extracted.map(g=>g.ok ? g.warnings : []),
+      unknown:analysis.assignments.filter(a=>a.role==="unknown").map(a=>a.id),
       outline:blocks.map((b,i)=>({...details[i],...b,text:details[i]!.text?.slice(0,128)}))}
-    const uncertain = analysis.assignments.some((a,i)=>a.role==="unknown" && !blocks[i]!.protected)
-    if (analysis.conflicts.length || (!req.acceptWarnings && (uncertain || analysis.warnings.length ||
-        analysis.skipped.length || analysis.unmatched.length || analysis.unsupported.length ||
-        manuscript.warnings.length || report.guideWarnings.some(w=>w.length)))) {
-      await store.progress(lease,"NEEDS_REVIEW",report)
+    if (prior && !analysis.applied) {
+      await store.fail(lease,false,{...report,error:"No applicable changes",stage})
       return true
     }
-    let operations
-    try {
-      operations = plan({schemaVersion:1,documentId,blocks,assignments:analysis.assignments,
-        rules:analysis.rules,conflicts:analysis.conflicts,capabilities:docxCapabilities})
-      if (operations.some(op=>locked.has(op.rule.target))) throw Error("Locked")
-    } catch {
-      await store.progress(lease,"NEEDS_REVIEW",{...report,error:"Check protected targets, roles and settings"})
-      return true
-    }
+    stage = "planning"
+    const operations = plan({schemaVersion:1,documentId,blocks,assignments:analysis.assignments,
+      rules:analysis.rules,conflicts:analysis.conflicts,capabilities:docxCapabilities})
     stage = "formatting"
     await store.progress(lease,"FORMATTING",report)
     const candidate = await manuscript.revise(operations)

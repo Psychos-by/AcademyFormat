@@ -1,6 +1,6 @@
 # AcademyFormat
 
-AcademyFormat will format a student's existing Word document according to uploaded guidelines and notes. Students will inspect a preview, adjust the rules and download an editable DOCX. Basic table formatting is a release requirement.
+AcademyFormat will format a student's existing Word document according to uploaded guidelines and notes. Students will inspect a preview, request changes in plain language and download an editable DOCX. Basic table formatting is a release requirement.
 
 The workspace includes a local API, worker, DOCX formatter and preview renderer. See the [living implementation plan](docs/PLAN.md) for what works today, where to resume and the latest verification results.
 
@@ -53,7 +53,7 @@ pnpm test:preview
 
 The default suite mocks the converter. The separate integration command launches the installed app under the project sandbox profile and writes synthetic PDFs to ignored `artifacts/preview/`. It requires a macOS terminal that allows launching sandbox-exec. Other platforms and failed sandbox launches produce an error. There is no unrestricted fallback.
 
-Use `prepareRevision(manuscript, candidate, operations)` from `@academy/preview` to validate and render one revision. Use the immutable original and an empty operation list for its original preview. `publishRevision(store, lease, manuscript, candidate, operations)` publishes the validated DOCX and PDF together. Pass missing font names to the review UI. The comparison covers explicit DOCX font names and observed PDF names, including subset prefixes. It cannot certify layout parity with Word. See [preview evidence and limits](docs/evidence/P10.md).
+Use `prepareRevision(manuscript, candidate, operations)` from `@academy/preview` to validate and render one revision. Use the immutable original and an empty operation list for its original preview. `publishRevision(store, lease, manuscript, candidate, operations)` publishes the validated DOCX and PDF together. Pass missing font names to the read-only summary. The comparison covers explicit DOCX font names and observed PDF names, including subset prefixes. It cannot certify layout parity with Word. See [preview evidence and limits](docs/evidence/P10.md).
 
 ## Layout and typography
 
@@ -72,6 +72,6 @@ pnpm dev:api
 
 The server applies migrations, listens on `127.0.0.1:3000` and runs one background worker. Set `DATABASE_URL` to use a different dedicated database or `PORT` to change the listener. Keep the same database and ignored `private/artifacts/` directory across restarts. Stop with Ctrl+C. The browser client is scheduled for P13.
 
-Default offline mode marks roles unknown and instructions unsupported so you can test review and provide manual decisions without network calls. Live processing requires explicit `ACADEMY_PROVIDER=openai`, `OPENAI_API_KEY` and `OPENAI_MODEL` in the server environment. That mode sends structure previews and requirements to OpenAI. Use synthetic data for local work.
+Default offline mode marks roles unknown and instructions unsupported and returns an unchanged initial result with warnings. The HTTP tests use a scripted provider to exercise changes without network calls. Live processing requires explicit `ACADEMY_PROVIDER=openai`, `OPENAI_API_KEY` and `OPENAI_MODEL` in the server environment. That mode sends structure previews, requirements and conflicting candidate rules to OpenAI. Use synthetic data for local work.
 
-Run `pnpm test:api` for the HTTP integration test with native PostgreSQL tools and LibreOffice. It creates a separate temporary cluster, uses loopback HTTP and synthetic fixtures, and requires no API key or running database. See [API usage and checks](docs/evidence/P12.md).
+Run `pnpm test:api` for the HTTP integration test with native PostgreSQL tools and LibreOffice. It creates a separate temporary cluster, uses loopback HTTP and synthetic fixtures, and requires no API key or running database. See [API usage and checks](docs/evidence/P13a.md).

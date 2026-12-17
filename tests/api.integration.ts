@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { createHash } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import { once } from "node:events"
 import { setTimeout as sleep } from "node:timers/promises"
 import { execFileSync, spawn } from "node:child_process"
@@ -14,12 +14,20 @@ import { prepareRevision } from "@academy/preview"
 import { fixture } from "./fixtures/docx.ts"
 
 const sha = (bytes:Uint8Array) => createHash("sha256").update(bytes).digest("hex")
-const provider = new FakeProvider(req => req.task==="structure"
-  ? {assignments:req.blocks.map(b=>({id:b.id,role:b.text==="Analiza wyników." ? "body":"unknown"}))}
-  : {warnings:[],proposals:req.blocks.map(b=>({id:b.id,target:"body",feature:"fontSizePt",
-    value:b.text.includes("14") ? 14 : 12}))})
+const provider = new FakeProvider(req => {
+  if (req.task==="resolve") return {ruleId:req.blocks.find(b=>b.rule.value===14)!.id,reason:"Explicit guide"}
+  if (req.task==="structure") return {assignments:req.blocks.map(b=>({id:b.id,
+    role:b.text==="Analiza wyników." ? "body" : b.kind==="table" ? "dataTable" :
+      b.style==="Caption" ? "caption":"unknown"}))}
+  return {warnings:[],proposals:req.blocks.map(({id,text})=>{
+    if (text.includes("borders")) return {id,target:"dataTable",feature:"tableBorders",value:{
+      top:"single",bottom:"single",headerBottom:"single",insideHorizontal:"none",insideVertical:"none",left:"none",right:"none"}}
+    if (text.includes("caption")) return {id,target:"caption",feature:"italic",value:true}
+    return {id,target:"body",feature:"fontSizePt",value:text.includes("14") ? 14 : 12}
+  })}
+})
 
-test("P12 native API and worker", async t=>{
+test("P13a native API and worker", async t=>{
   const temp = mkdtempSync("/tmp/academy-api-")
   const data = join(temp,"data")
   const root = join(temp,"private")
@@ -46,7 +54,7 @@ test("P12 native API and worker", async t=>{
   async function request(owner:string,path:string,status:number,body?:unknown,name?:string) {
     const headers:Record<string,string> = {}
     if (owner) headers.authorization = "Bearer "+owner
-    const init:RequestInit = {headers,method:path==="session" ? "DELETE" : body===undefined ? "GET":"POST"}
+    const init:RequestInit = {headers,method:path==="session" && status===204 ? "DELETE" : body===undefined ? "GET":"POST"}
     if (name) {
       headers["x-filename"] = encodeURIComponent(name)
       headers["content-type"] = "application/octet-stream"
@@ -66,50 +74,91 @@ test("P12 native API and worker", async t=>{
   }
   const session = async ():Promise<string> => (await post("","sessions",{},201)).token
   const get = async (owner:string,path:string)=>JSON.parse((await request(owner,path,200)).toString())
-  const upload = (owner:string,id:"A"|"B"|"C"="A")=>post(owner,"manuscript",fixture(id),201,"test.docx")
-  const submit = async (owner:string,body:unknown)=>"revisions/"+(await post(owner,"revisions",body)).id
+  const upload = (owner:string,id:"A"|"B"|"C"|"AB"="A")=>post(owner,"manuscript",fixture(id),201,"test.docx")
+  const submit = async (owner:string,body:object)=>"revisions/"+(await post(owner,"revisions",{requestId:randomUUID(),...body})).id
   const a = await session()
   const b = await session()
   await request(a,"manuscript",400,Buffer.from("invalid"),"bad.docx")
   await request(a,"guides",413,Buffer.alloc(10*1024*1024+1),"large.txt")
-  await upload(a)
+  await upload(a,"AB")
   await upload(b)
   await request(a,"revisions",400,{})
   const guides:string[] = []
   for (const value of ["12","14"]) {
     guides.push((await post(a,"guides",Buffer.from("Font "+value),201,"źródło"+value+".txt")).id)
   }
-  await request(b,"revisions",404,{guides})
-  const path = await submit(a,{guides,acceptWarnings:true})
+  await request(b,"revisions",404,{guides,requestId:randomUUID()})
+  await request(a,"revisions",400,{guides,requestId:randomUUID(),acceptWarnings:true})
+  const path = await submit(a,{guides})
   const crashed = await store.claim()
   assert.ok(crashed)
   sql("UPDATE revisions SET lease_until=now()-interval '1 minute'")
   await Promise.all([workOnce(store,provider),workOnce(store,provider)])
   assert.equal(await store.renew(crashed.lease),false)
-  const review = await get(a,path)
-  assert.equal(review.state,"NEEDS_REVIEW",JSON.stringify(review.report.error))
-  assert.equal(review.attempts,2)
-  assert.equal(review.report.pending.length,2)
-  const target = review.report.conflicts[0].target
-  await request(a,path+"/download",404)
-  await request(b,path+"/review",404,{acceptWarnings:true})
-  await request(a,path+"/review",400,{guides:[]})
-  const adjust = (value:number)=>({acceptWarnings:true,overrides:[{target,feature:"fontSizePt",value}]})
-  const heading = review.report.outline.find((item:{text:string})=>item.text==="Wstęp")
-  await post(a,path+"/review",{...adjust(13),corrections:[{id:heading.id,role:"heading1"}]})
-  await workOnce(store,provider)
   const ready = await get(a,path)
   assert.equal(ready.state,"READY",JSON.stringify(ready.report.error)+" "+ready.report.stage)
-  assert.equal(ready.report.operations.length,1)
-  assert.equal(ready.report.corrections[0].role,"heading1")
-  assert.equal(ready.report.originalHash,sha(fixture("A")))
+  assert.equal(ready.attempts,2)
+  assert.equal(ready.report.decisions[0].candidates.length,2)
+  assert.equal(ready.report.rules[0].value,14)
+  assert.equal(ready.report.guides[1].filename,"źródło14.txt")
+  assert.equal(ready.report.originalHash,sha(fixture("AB")))
   assert.notEqual(ready.report.documentHash,ready.report.originalHash)
+  const status = ()=>get(a,"session")
+  assert.deepEqual(await status(),{currentId:ready.id,jobId:null,changeCount:0,canUndo:false})
+  await request(a,path+"/review",404,{})
+  await request(a,"revisions",404)
+  await request(a,"undo",409,{currentId:ready.id,confirmed:true})
+  assert.equal(ready.parent_id,undefined)
+  const structure = provider.calls.structure
   for (const [part,key] of [["download","documentHash"],["original-preview","originalPreviewHash"],["preview","previewHash"]] as const) {
     await request(b,path+"/"+part,404)
     const bytes = await request(a,path+"/"+part,200)
     assert.equal(sha(bytes),ready.report[key])
     if (part!=="download") assert.equal(bytes.subarray(0,4).toString(),"%PDF")
   }
+  const update = {requestId:randomUUID(),currentId:ready.id,notes:"Font 12\nminimal borders"}
+  const child = await submit(a,update)
+  assert.equal(await submit(a,update),child)
+  await request(a,"revisions",409,{...update,requestId:randomUUID()})
+  await workOnce(store,provider,async ()=>{throw Error("private renderer failure")})
+  const failed = await get(a,child)
+  assert.equal(failed.state,"FAILED")
+  assert.deepEqual(failed.report,{error:"Revision failed",stage:"rendering"})
+  assert.equal((await status()).changeCount,0)
+  assert.equal(sha(await request(a,path+"/download",200)),ready.report.documentHash)
+  await request(a,child+"/download",404)
+  await post(a,child+"/retry",{})
+  const lost = (await store.claim())!
+  sql("UPDATE revisions SET lease_until=now()-interval '1 minute' WHERE lease IS NOT NULL")
+  await Promise.all([workOnce(store,provider),workOnce(store,provider)])
+  await assert.rejects(store.publish(lost.lease,Buffer.from("late"),Buffer.from("late")))
+  const revised = await get(a,child)
+  assert.equal(revised.state,"READY",JSON.stringify(revised.report.stage))
+  assert.equal(revised.report.originalHash,ready.report.originalHash)
+  assert.notEqual(revised.report.documentHash,ready.report.documentHash)
+  assert.equal(await submit(a,update),child)
+  await request(a,"revisions",409,{...update,notes:"Font 14"})
+  assert.equal((await status()).changeCount,1)
+  await request(a,path+"/download",404)
+  const size = (r:typeof revised)=>r.report.rules.find((x:{feature:string})=>x.feature==="fontSizePt").value
+  const borders = (r:typeof revised)=>r.report.rules.filter((x:{feature:string})=>x.feature==="tableBorders")
+  assert.equal(size(revised),12)
+  assert.ok(borders(revised).length)
+  const second = await submit(a,{currentId:revised.id,notes:"Font 14"})
+  await workOnce(store,provider)
+  const changed = await get(a,second)
+  assert.equal(size(changed),14)
+  assert.deepEqual(borders(changed),borders(revised))
+  const undo = {currentId:changed.id,confirmed:true}
+  await request(a,"undo",400,{...undo,confirmed:false})
+  await request(b,"undo",409,undo)
+  await request(a,"undo",409,{...undo,currentId:revised.id})
+  assert.equal((await status()).currentId,changed.id)
+  await post(a,"undo",undo,200)
+  await request(a,"undo",409,undo)
+  await request(a,second,404)
+  await request(a,second+"/preview",404)
+  await request(a,second+"/download",404)
   await app.close()
   await store.close()
   pg("restart","-m","fast")
@@ -117,33 +166,26 @@ test("P12 native API and worker", async t=>{
   await store.migrate()
   app = createApi(store)
   base = await listen()
-  const child = await submit(a,{parent:ready.id,...adjust(15)})
-  await workOnce(store,provider,async ()=>{throw Error("private renderer failure")})
-  const failed = await get(a,child)
-  assert.equal(failed.state,"FAILED")
-  assert.deepEqual(failed.report,{error:"Revision failed",stage:"rendering"})
-  await request(a,child+"/download",404)
-  await post(a,child+"/retry",{})
+  assert.deepEqual(await status(),{currentId:revised.id,jobId:null,changeCount:2,canUndo:true})
+  assert.equal(sha(await request(a,child+"/download",200)),revised.report.documentHash)
+  const third = await submit(a,{currentId:revised.id,notes:"italic captions"})
   await workOnce(store,provider)
-  const revised = await get(a,child)
-  assert.equal(revised.state,"READY")
-  assert.equal(revised.report.originalHash,ready.report.originalHash)
-  assert.notEqual(revised.report.documentHash,ready.report.documentHash)
-  assert.equal(sha(await request(a,path+"/download",200)),ready.report.documentHash)
-  assert.equal((await get(a,"revisions"))[1].parent_id,ready.id)
-  assert.deepEqual(provider.calls,{structure:1,requirements:1})
-  const notes = await submit(a,{parent:ready.id,notes:"Font 14",overrides:[]})
-  await workOnce(store,provider)
-  assert.equal((await get(a,notes)).state,"NEEDS_REVIEW")
-  assert.deepEqual(provider.calls,{structure:1,requirements:2})
-  const newGuide = (await post(a,"guides",Buffer.from("Font 12"),201,"new.txt")).id
-  const replacement = await submit(a,{parent:ready.id,guides:[newGuide],overrides:[],protectedIds:[target]})
-  await workOnce(store,provider)
-  const protectedReview = await get(a,replacement)
-  assert.equal(protectedReview.state,"NEEDS_REVIEW")
-  assert.equal(protectedReview.report.skipped[0].reason,"protected")
-  assert.equal(protectedReview.report.rules.length,0)
-  assert.deepEqual(provider.calls,{structure:1,requirements:3})
+  const caption = await get(a,third)
+  assert.equal(size(caption),12)
+  assert.deepEqual(borders(caption),borders(revised))
+  assert.ok(caption.report.rules.some((x:{feature:string})=>x.feature==="italic"))
+  assert.equal((await status()).changeCount,3)
+  assert.deepEqual(provider.calls,{structure,requirements:4})
+  assert.equal(provider.resolutionCalls,1)
+  const unsupported = await submit(a,{currentId:caption.id,notes:"Rewrite this document"})
+  await request(a,"undo",409,{currentId:caption.id,confirmed:true})
+  await workOnce(store,new FakeProvider())
+  assert.equal((await get(a,unsupported)).report.error,"No applicable changes")
+  assert.equal((await status()).currentId,caption.id)
+  for (const currentId of [caption.id,revised.id]) await post(a,"undo",{currentId,confirmed:true},200)
+  assert.deepEqual(await status(),{currentId:ready.id,jobId:null,changeCount:3,canUndo:false})
+  await request(a,unsupported+"/retry",404,{})
+  await request(a,"revisions",409,update)
   await request(a,"session",204)
   await request(a,path+"/download",404)
   await request(b,"session",204)
@@ -152,7 +194,7 @@ test("P12 native API and worker", async t=>{
     ["C",/<w:drawing>.*?<\/w:drawing>/s],["B",/12,50/]] as const) {
     const owner = await session()
     await upload(owner,id)
-    const job = await submit(owner,{notes:"Font 12",acceptWarnings:true})
+    const job = await submit(owner,{notes:"Font 12"})
     let injected = false
     await workOnce(store,provider,async (m,bytes,ops)=>{
       const parts = unzipSync(bytes)
@@ -172,7 +214,7 @@ test("P12 native API and worker", async t=>{
     for (const state of ["queued","running","ready"]) {
       const owner = await session()
       await upload(owner)
-      const job = await submit(owner,{notes:"Font 12",acceptWarnings:true})
+      const job = await submit(owner,{notes:"Font 12"})
       async function revoke() {
         if (action==="delete") await request(owner,"session",204)
         else {
@@ -219,8 +261,8 @@ test("P12 native API and worker", async t=>{
     const owner = await session()
     await upload(owner)
     const job = await submit(owner,{notes:"Private synthetic note"})
-    for (let i=0;i<50 && (await get(owner,job)).state!=="NEEDS_REVIEW";i++) await sleep(100)
-    assert.equal((await get(owner,job)).state,"NEEDS_REVIEW")
+    for (let i=0;i<200 && (await get(owner,job)).state!=="READY";i++) await sleep(100)
+    assert.equal((await get(owner,job)).state,"READY")
     await request(owner,"session",204)
     assert.ok(!logs.includes(owner))
   } finally {

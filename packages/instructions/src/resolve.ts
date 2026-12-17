@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { captionRoles, safeTitleSetting, Conflict, PlanningInput, Role, Rule, plan } from "@academy/core"
+import { captionRoles, safeTitleSetting, CompoundPatch, Conflict, PlanningInput, Role, Rule, plan } from "@academy/core"
 import { z } from "zod"
 
 // The server supplies source kinds. Only confirmed user decisions are overrides.
@@ -45,7 +45,9 @@ export function resolveRules(input: unknown) {
   return { rules, conflicts, overridden, duplicates, pending }
 }
 
-export function expandRoleRules(input: unknown, blocks: unknown, assignments: unknown) {
+type Patch = z.infer<typeof CompoundPatch> & {target:string,source:Rule["source"],ruleId:string}
+export function expandRoleRules(input: unknown, blocks: unknown, assignments: unknown,
+  context?: {origins:Map<string,Rule>,patches:Patch[],prior:Rule[],incomplete:Set<Patch>}) {
   // Role-scoped templates use the role name in place of a physical target ID.
   const templates = Rule.array().parse(input)
   const inventory = PlanningInput.parse({
@@ -57,14 +59,28 @@ export function expandRoleRules(input: unknown, blocks: unknown, assignments: un
   const rules: Rule[] = []
   const skipped: { target: string, ruleId: string, reason: "protected" | "unconfirmedHeader" }[] = []
   const unmatched: Rule[] = []
-  for (const template of templates) {
-    const role = Role.parse(template.target)
+  const prior = new Map(context?.prior.map(r=>[r.target+":"+r.feature,r]))
+  const proposals = [...templates.map(rule=>({rule,patch:false as const})),
+    ...(context?.patches ?? []).map(rule=>({rule,patch:true as const}))]
+  for (const proposal of proposals) {
+    const role = Role.parse(proposal.rule.target)
     let matched = false
     for (const block of inventory.blocks) {
       const assigned = roles.get(block.id)!
       if (assigned !== role && !(role === "caption" && captionRoles.has(assigned))) continue
       matched = true
       const target = block.id
+      let template:Rule
+      if (proposal.patch) {
+        // Complete partial values only from the same physical target.
+        const patch = proposal.rule
+        const base = prior.get(target+":"+patch.feature)
+        if (!base || typeof base.value!=="object") {
+          context!.incomplete.add(patch)
+          continue
+        }
+        template = Rule.parse({...patch,value:{...base.value,...patch.value}})
+      } else template = proposal.rule
       if (((block.protected || titleSections.has(target)) && !(role === "section" && safeTitleSetting(template))) ||
           block.landscape || ["titlePage", "layoutTable", "unknown"].includes(role)) {
         skipped.push({ target, ruleId: template.ruleId, reason: "protected" })
@@ -77,9 +93,13 @@ export function expandRoleRules(input: unknown, blocks: unknown, assignments: un
         continue
       }
       const ruleId = createHash("sha256").update(template.ruleId + ":" + target).digest("hex")
+      context?.origins.set(ruleId,template)
       rules.push({ ...template, ruleId, target })
     }
-    if (!matched) unmatched.push(template)
+    if (!matched) {
+      if (proposal.patch) context!.incomplete.add(proposal.rule)
+      else unmatched.push(proposal.rule)
+    }
   }
   return { rules, skipped, unmatched }
 }

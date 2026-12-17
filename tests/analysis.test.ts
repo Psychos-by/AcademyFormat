@@ -11,6 +11,7 @@ const input = {
   details:[{ id:"a", text:"Theory", style:"Heading1" }], requirements:[note],
 }
 function scripted(request: AnalysisRequest) {
+  if (request.task==="resolve") return {ruleId:null,reason:"Ambiguous"}
   if (request.task === "structure") return {
     assignments: request.blocks.map(({id}) => ({id, role:"body"})).reverse(),
   }
@@ -38,7 +39,7 @@ test("T09 separate caches survive role corrections and manual overrides, isolate
   expect((await session.analyze({...input,overrides:[override]})).rules).toEqual([override])
   expect(provider.calls).toEqual({ structure:1, requirements:1 })
   const updated = await session.analyze({...input,requirements:[note,guide]})
-  expect(updated.conflicts).toHaveLength(1)
+  expect(updated.decisions).toHaveLength(1)
   expect(updated.templates.map(t=>t.source)).toEqual([note.source,guide.source])
   expect(provider.calls).toEqual({ structure:1, requirements:2 })
   await session.analyze({...input,documentId:"doc2"})
@@ -156,4 +157,60 @@ test("T02 section proposals retain role scope and cannot write layout onto body 
   expect(result.rules).toMatchObject([{feature:"marginTopMm",value:20,
     target:m.blocks.find(b=>b.kind==="section"&&!b.protected)!.id}])
   await expect(session.analyze({...m,requirements:[{...note,text:"body"}]})).rejects.toThrow()
+})
+
+test("T07 resolves across chunks using only candidates, abstains safely and rejects invented choices",async ()=>{
+  const requirements = [note,...Array.from({length:63},(_,i)=>({...note,source:{...note.source,line:i+2}})),guide]
+  for (const choice of ["guide","unsafe","invented"]) {
+    const session = new AnalysisSession(new FakeProvider(req=>{
+      if (req.task!=="resolve") return scripted(req)
+      return {ruleId:choice==="guide" ? req.blocks.find(b=>b.text===guide.text)!.id :
+        choice==="unsafe" ? null : "invented",reason:"Specificity uncertain"}
+    }))
+    const result = session.analyze({...input,requirements})
+    if (choice==="invented") await expect(result).rejects.toThrow()
+    else {
+      const resolved = await result
+      expect(resolved.conflicts).toEqual([])
+      expect(resolved.decisions[0]?.candidates).toHaveLength(65)
+      if (choice==="guide") expect(resolved.rules).toMatchObject([{value:11,source:guide.source}])
+      else {
+        expect(resolved.rules).toEqual([])
+        expect(resolved.warnings.length).toBeGreaterThan(0)
+      }
+    }
+  }
+})
+
+test("T07 a follow-up changes only matching table properties and targets",async ()=>{
+  const base = {feature:"tableText",source:note.source,value:{header:{fontSizePt:11,alignment:"center"},body:{spaceAfterPt:5}}}
+  const prior = [{...base,target:"a",ruleId:"one"},{...base,target:"b",ruleId:"two"}]
+  const session = new AnalysisSession(new FakeProvider(req=>req.task==="structure" ?
+    {assignments:[{id:"a",role:"dataTable"},{id:"b",role:"unknown"}]} :
+    {warnings:[],proposals:[{id:"s1",target:"dataTable",feature:"tableText",value:{header:{fontSizePt:14},body:{spaceAfterPt:0}}}]}))
+  const blocks = ["a","b"].map(id=>({id,kind:"table",protected:false,confirmedHeader:true}))
+  const result = await session.analyze({...input,blocks,details:blocks,prior})
+  expect(result.rules).toMatchObject([{target:"a",value:{header:{fontSizePt:14,alignment:"center"},body:{spaceAfterPt:0}}},prior[1]!])
+})
+
+test("T07 partial caption updates preserve distinct prior values including false",async ()=>{
+  const blocks = ["a","b","c"].map(id=>({id,kind:"paragraph",protected:false}))
+  const prior = ["a","b"].map(target=>({target,feature:"captionParts",source:note.source,ruleId:target,
+    value:{numberBold:true,titleItalic:target==="a"}}))
+  const session = new AnalysisSession(new FakeProvider(req=>req.task==="structure" ?
+    {assignments:blocks.map(({id})=>({id,role:"figureCaption"}))} :
+    {warnings:[],proposals:[{id:"s1",target:"caption",feature:"captionParts",value:{numberBold:false}}]}))
+  const result = await session.analyze({...input,blocks,details:blocks,prior})
+  expect(result.rules.map(r=>r.value)).toEqual([{numberBold:false,titleItalic:true},{numberBold:false,titleItalic:false}])
+  expect(result.warnings).toHaveLength(1)
+})
+
+test("T06 text requests select verified preset defaults below explicit rules",async ()=>{
+  const session = new AnalysisSession(new FakeProvider(req=>req.task==="structure" ?
+    {assignments:[{id:"a",role:"heading1"}]} :
+    {presets:[{id:"s1",name:"apa7-pl"}],warnings:[],proposals:[{id:"s1",target:"heading1",feature:"bold",value:false}]}))
+  const result = await session.analyze({...input,requirements:[{...note,text:"Polskie APA 7 bez pogrubienia nagłówka"}]})
+  expect(result.rules).toMatchObject([{feature:"alignment",value:"center",source:{sourceId:"apa7-pl"}},
+    {feature:"bold",value:false,source:note.source}])
+  expect(result.presets).toMatchObject([{name:"apa7-pl",source:note.source}])
 })

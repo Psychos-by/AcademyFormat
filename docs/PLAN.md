@@ -7,12 +7,12 @@ Read [agent instructions](../AGENTS.md), [scope](MVP.md), [contracts and decisio
 | Field | Current value |
 |---|---|
 | Last update | 2026-12-17 |
-| Phase | P01–P12 delivered under the prior workflow. P13 includes the revised backend behavior and React client. |
-| Resume at | P13a. Add failing tests for automatic initial resolution and scoped follow-up precedence. |
-| Next technical decision | Implement D12 across analysis, persistence and server. Keep the change counter independent of Undo. |
-| Last verification | P12 [baseline](evidence/P12.md). Updated T06, T07, T09 and T11 await implementation and verification. |
-| Blockers | None for P13. Arial substitution, synthetic chart fidelity, deployment isolation, live OpenAI, Word and Zotero remain open. Local work uses native tools. Reserve Docker Compose for the VPS. |
-| Working tree | P07 and P12 committed as d48c7e5. Updated specification and acceptance cases pending implementation. |
+| Phase | P13a backend complete. P13 remains open for the browser client. |
+| Resume at | P13b. Build React upload and progress against the [P13a HTTP contract](evidence/P13a.md). |
+| Next technical decision | Connect the browser journey to the scripted offline provider and combined AB fixture without exposing test controls in production. |
+| Last verification | [P13a evidence](evidence/P13a.md). TypeScript, 150 offline tests, 9 persistence checks and 1 native API scenario passed. Browser T09 remains open. |
+| Blockers | None for P13b. Arial substitution, synthetic chart fidelity, deployment isolation, live OpenAI, Word and Zotero remain open. Local work uses native tools. Reserve Docker Compose for the VPS. |
+| Working tree | P13a includes migration 003. Stop old workers before applying migration 003. |
 
 ## How to track work
 
@@ -35,7 +35,7 @@ Use TODO, ACTIVE, BLOCKED or DONE. A TODO row is ready when all dependencies are
 | P11 | DONE | P03 | Add PostgreSQL, migrations, session-scoped artifact storage, revision records, leased worker queue and cleanup. Exercise T11 and storage portion of T10. | tests/persistence.integration.ts, 2026-12-17 log |
 | P12 | DONE | P07, P09, P10, P11 | Integrate API, worker, immutable revisions, review/resume and authorized downloads. Test T08–T11 via API, including retries, invalidation and deletion races. | [API evidence](evidence/P12.md), D11 |
 | P13 | TODO | P12 | Deliver P13a and P13b. Pass revised T06, T07, T09 and T11 locally. | — |
-| P13a | TODO | P12 | Implement AI conflict resolution, scoped precedence, active result, confirmed Undo and persistent cumulative change count. Test API and recovery. | — |
+| P13a | DONE | P12 | Implement AI conflict resolution, scoped precedence, active result, confirmed Undo and persistent cumulative change count. Test API and recovery. | [API and recovery](evidence/P13a.md), D12 |
 | P13b | TODO | P13a | Build React upload, progress, read-only summary, original/formatted preview, text requests, count, Undo confirmation and download. Verify T09 in browser. | — |
 | P14 | TODO | P13 | Complete Docker Compose startup for the VPS, documented limits, isolation, expiry, provider disclosure and error handling. Build E, run automated T01–T11 from clean setup and link results. | — |
 | P15 | TODO | P14 | Verify release candidate. Run live synthetic OpenAI checks, desktop Word and Zotero checks, T01–T12, and document limitations. Fill release record below. No release with unverified required cases. | — |
@@ -147,3 +147,21 @@ Append a short entry for every working session. Keep the latest actionable state
 ### 2026-12-17 — P13 workflow revision
 
 - Updated docs/{MVP,ARCHITECTURE,ACCEPTANCE,PLAN}.md for automatic resolution, natural-language changes and confirmed Undo. T06, T07, T09 and T11 reopened. Documentation only. Checked document consistency and whitespace with `git diff --check`. Runtime checks deferred because P12 still uses manual review and history. Next implement P13a with offline conflict and precedence tests.
+
+### 2026-12-17 — P13a analysis
+
+- Added bounded candidate resolution and table scope merging in packages/{intelligence,instructions} and offline tests. `pnpm exec vitest run tests/analysis.test.ts` initially failed both new cases. After implementation `pnpm typecheck` and `pnpm exec vitest run tests/analysis.test.ts tests/openai.test.ts` passed (32 tests). Next persist current result and count.
+
+### 2026-12-17 — P13a persistence
+
+- Added migration 003 and session-locked publication, deduplication and Undo in packages/persistence. Updated tests/persistence.integration.ts. Sandbox denied PostgreSQL shared memory. Native `node --test tests/persistence.integration.ts` passed 9/9 after fixing the expected migration count. Next verify HTTP transitions with the worker.
+
+### 2026-12-17 — P13a HTTP
+
+- Updated packages/server and tests/{api.integration,fixtures/docx}.ts for the combined A+B journey. `pnpm check` passed (147 tests) and native `pnpm test:api` passed (1 scenario). Next verify partial compound updates and unsupported follow-ups before closing P13a.
+
+### 2026-12-17 — P13a complete
+
+- Updated packages/{core,instructions,intelligence,persistence,server}, migration 003, tests/{analysis.test,openai.test,api.integration,persistence.integration,fixtures/docx}.ts, README and docs/{ARCHITECTURE,PLAN,evidence/P13a}.md. Added scoped compound updates, preset extraction, current-only access, confirmed Undo and atomic cumulative usage.
+- Final `pnpm check` passed (150/150), native `pnpm test:api` passed (1/1), native `node --test tests/persistence.integration.ts` passed (9/9). Reviewed diff and ran `git diff --check`. See [P13a evidence](evidence/P13a.md) for scenario results. No populated P12 upgrade tested. Migration cancels unfinished legacy jobs. Standalone preview suite skipped because renderer unchanged and native HTTP exercised conversion. Browser, VPS, live OpenAI and desktop checks remain with P13b–P15.
+- Next implement P13b upload and progress, then run T09 in the browser with synthetic AB.

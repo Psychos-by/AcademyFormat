@@ -34,7 +34,7 @@ test("T10 and T11 storage, lease recovery and restart", async t => {
   pg("start","-o",`-k ${temp} -h '' -p 5432`)
   started = true
   await Promise.all([store.migrate(), store.migrate()])
-  assert.equal(sql("SELECT count(*) FROM migrations"),"2")
+  assert.equal(sql("SELECT count(*) FROM migrations"),"3")
   const a = await store.createSession()
   const b = await store.createSession()
   await store.upload(a,"original",original)
@@ -89,7 +89,7 @@ test("T10 and T11 storage, lease recovery and restart", async t => {
   await store.revoke(a)
   await store.revoke(b)
 
-  await t.test("review, durable analysis, manual retry and atomic original preview", async () => {
+  await t.test("durable analysis, manual retry and atomic original preview", async () => {
     const owner = await store.createSession()
     const other = await store.createSession()
     await store.authorize(owner)
@@ -102,8 +102,7 @@ test("T10 and T11 storage, lease recovery and restart", async t => {
     assert.deepEqual(filenames,["guide2.txt","guide1.txt"])
     await assert.rejects(store.guideNames(other,guides))
     const input:Settings = {...sample,guides,request:{
-      filenames,notes:"synthetic",preset:"custom",confirmedHeaders:[],protectedIds:[],
-      corrections:[],overrides:[],acceptWarnings:false,
+      filenames,notes:"synthetic",
     }}
     await assert.rejects(store.enqueue(owner,{...input,guides:[guide1,guide2]}))
     const id = await store.enqueue(owner,input)
@@ -112,15 +111,10 @@ test("T10 and T11 storage, lease recovery and restart", async t => {
     assert.equal(await store.getCache(lease,"test"),undefined)
     await store.setCache(lease,"test",[1,"first"])
     await store.setCache(lease,"test",[2,"second"])
-    await store.progress(lease,"NEEDS_REVIEW",{ conflicts:["rule1","rule2"] })
-    assert.deepEqual((await store.revision(owner,id)).report,{conflicts:["rule1","rule2"]})
+    await store.fail(lease,true)
     await assert.rejects(store.getCache(lease,"test"))
     await assert.rejects(store.setCache(lease,"test","late"))
     await assert.rejects(store.progress(lease,"FORMATTING",{}))
-    await assert.rejects(store.resume(other,id,input))
-    await assert.rejects(store.resume(owner,id,{...input,guides:[]}))
-    await store.resume(owner,id,input)
-    await assert.rejects(store.resume(owner,id,input))
     const second = (await store.claim())!
     assert.deepEqual(await store.getCache(second.lease,"test"),[2,"second"])
     await store.fail(second.lease,false,{error:"FAILED"})
@@ -177,7 +171,7 @@ test("T10 and T11 storage, lease recovery and restart", async t => {
           await assert.rejects(store.inputs(job.lease))
           await assert.rejects(store.getCache(job.lease,"test"))
           await assert.rejects(store.setCache(job.lease,"test",{}))
-          await assert.rejects(store.progress(job.lease,"NEEDS_REVIEW",{}))
+          await assert.rejects(store.progress(job.lease,"FORMATTING",{}))
         }
         assert.equal(await store.claim(),undefined)
         await store.cleanup()

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 import {
-  captionRoles, sectionFeatures, Assignment, Block, Feature, Role, Rule, SourceLocation, StableId, plan,
+  CompoundPatch, captionRoles, sectionFeatures, Assignment, Block, Feature, Role, Rule, SourceLocation, StableId, plan,
 } from "@academy/core"
 import { expandRoleRules, presetRules, resolveRules } from "@academy/instructions"
 import { z } from "zod"
@@ -16,6 +16,7 @@ type Segment = { id: string, text: string, table?: number, row?: number, column?
 type Preview = Omit<z.infer<typeof Detail>, "text"> & Segment & { kind: string }
 
 export type AnalysisRequest = Context & (
+  | { task: "resolve", blocks: (Segment & { rule: Rule })[] }
   | { task: "structure", blocks: Preview[] }
   | { task: "requirements", blocks: Segment[], preset: z.infer<typeof Preset> }
 )
@@ -25,7 +26,9 @@ export interface AnalysisProvider {
 }
 
 export const StructureResponse = z.strictObject({ assignments: z.array(Assignment).max(64) })
+export const Decision = z.strictObject({ruleId:StableId.nullable(),reason:z.string().trim().min(1).max(256)})
 export const RequirementsResponse = z.strictObject({
+  presets:z.array(z.strictObject({id:StableId,name:z.enum(["apa7","apa7-pl"])})).max(64).default([]),
   proposals: z.array(z.strictObject({ id: StableId, target: Role, feature: Feature, value: z.unknown() })).max(256),
   warnings: z.array(z.strictObject({ id: StableId, reason: z.string().trim().min(1).max(256) })).max(128),
 })
@@ -41,12 +44,15 @@ const Input = z.object({
   details: z.array(Detail).max(20_000),
   requirements: z.array(Requirement).max(20_000).default([]),
   preset: Preset.default("custom"),
+  previousRoles:Assignment.array().optional(),
+  prior: Rule.array().default([]),
   corrections: z.array(Assignment).max(20_000).default([]),
   overrides: z.array(Rule.refine(r => r.source.kind === "override")).max(20_000).default([]),
 })
 type Parsed = z.infer<typeof Input>
 type Roles = z.infer<typeof Assignment>[]
-type Reading = { templates: Rule[], warnings: { source: z.infer<typeof SourceLocation>, reason: string }[] }
+type Patch = z.infer<typeof CompoundPatch> & {target:string,source:Rule["source"],ruleId:string}
+type Reading = { segments:Map<string,string>, patches:Patch[], presets:{name:"apa7"|"apa7-pl",source:z.infer<typeof SourceLocation>}[], templates: Rule[], warnings: { source: z.infer<typeof SourceLocation>, reason: string }[] }
 const hash = (data: unknown) => createHash("sha256").update(JSON.stringify(data)).digest("hex")
 const reject = (): never => { throw Error("Invalid analysis") }
 
@@ -96,6 +102,23 @@ function requirements(input: Parsed) {
     }
   }
   return { sources, groups: chunks(blocks) }
+}
+
+function mergeChanges(prior:Rule[], changes:Rule[]) {
+  const key = (rule:Rule)=>rule.target+":"+rule.feature
+  const effective = new Map(prior.map(r=>[key(r),r]))
+  for (const change of changes) {
+    const old = effective.get(key(change))
+    if (old?.feature==="tableText" && change.feature==="tableText") {
+      const value = {...old.value}
+      for (const scope of ["all","body","firstColumn","header"] as const) {
+        const patch = change.value[scope]
+        if (patch) value[scope] = {...value[scope],...patch}
+      }
+      effective.set(key(change),Rule.parse({...change,value}))
+    } else effective.set(key(change),change)
+  }
+  return [...effective.values()]
 }
 
 // Own one instance per authorized session. Dispose it on deletion or expiry.
@@ -153,12 +176,16 @@ export class AnalysisSession {
     if (overrides.some(rule => !ids.has(rule.target)) || corrections.some(role => !ids.has(role.id))) reject()
     const structure = chunks(previews)
     const { groups, sources } = requirements(input)
-    const version = ["analysis-v2", this.#provider.version]
+    const version = ["analysis-v3", this.#provider.version]
     // Header confirmations and protection choices are local, never provider inputs.
-    const structureKey = hash([version, documentId, previews])
+    const structureKey = hash([version, documentId, previews,input.previousRoles])
     const requirementsKey = hash([version, preset, input.requirements])
 
     const roles = this.#memo(this.#roles, structureKey, async () => {
+      if (input.previousRoles) {
+        validateRoles(input,input.previousRoles)
+        return input.previousRoles
+      }
       const assignments: Roles = []
       for (const group of structure) {
         const response = StructureResponse.parse(await this.#ask({task:"structure", ...group}))
@@ -170,12 +197,17 @@ export class AnalysisSession {
       return assignments
     })
     const reading = this.#memo(this.#readings, requirementsKey, async () => {
-      const result: Reading = { templates: [], warnings: [] }
+      const result: Reading = { segments:new Map(),patches:[],presets:[], templates: [], warnings: [] }
       for (const group of groups) {
         const response = RequirementsResponse.parse(await this.#ask({task:"requirements", preset, ...group}))
         const ids = new Set(group.blocks.map(b => b.id))
         const visited = new Set<string>()
         const seen = new Set<string>()
+        for (const {id,name} of response.presets) {
+          if (!ids.has(id) || visited.has(id)) reject()
+          visited.add(id)
+          result.presets.push({name,source:sources.get(id)!})
+        }
         for (const {id, target, feature, value} of response.proposals) {
           const tableProperty = ["tableBorders","tableText","repeatHeader"].includes(feature)
           if (tableProperty !== (target === "dataTable") || sectionFeatures.has(feature) !== (target === "section") ||
@@ -187,7 +219,14 @@ export class AnalysisSession {
           const source = sources.get(id)!
           if (feature === "captionParts" && !captionRoles.has(target)) reject()
           if (feature === "headingLevel" && target !== "heading" + value) reject()
-          result.templates.push(Rule.parse({ ruleId: hash([requirementsKey,key]), source, target, feature, value }))
+          const ruleId = hash([requirementsKey,key])
+          result.segments.set(ruleId,id)
+          const rule = Rule.safeParse({ruleId,source,target,feature,value})
+          if (rule.success) result.templates.push(rule.data)
+          else {
+            const patch = CompoundPatch.parse({feature,value})
+            result.patches.push({ruleId,source,target,...patch})
+          }
         }
         for (const {id, reason} of response.warnings) {
           if (!ids.has(id) || seen.has(id)) reject()
@@ -199,8 +238,9 @@ export class AnalysisSession {
       }
       return result
     })
-    const [model, extracted] = structuredClone(await Promise.all([roles,reading]))
+    const [model, readingResult] = structuredClone(await Promise.all([roles,reading]))
     this.#active()
+    const {segments,patches,...extracted} = readingResult
     const corrected = new Map(corrections.map(a => [a.id,a]))
     if (corrected.size !== corrections.length) reject()
     const assignments = model.map(a => {
@@ -213,14 +253,50 @@ export class AnalysisSession {
     // Refuse a pathological Cartesian expansion before allocating per-target copies.
     const counts = new Map<string,number>()
     for (const {role} of assignments) counts.set(role, (counts.get(role) ?? 0) + 1)
-    if (blocks.length * extracted.templates.length > 5_000_000 ||
-        extracted.templates.reduce((sum,t) => sum + (counts.get(t.target) ?? 0), 0) > 200_000)
+    const proposals = [...extracted.templates,...patches]
+    counts.set("caption",[...captionRoles].reduce((n,r)=>n+(counts.get(r) ?? 0),0))
+    if (blocks.length * proposals.length > 5_000_000 ||
+        proposals.reduce((sum,t) => sum + (counts.get(t.target) ?? 0), 0) > 200_000)
       throw Error("Analysis limit exceeded")
-    const scoped = expandRoleRules(extracted.templates,blocks,assignments)
-    const defaults = presetRules(preset,blocks,assignments)
+    const origins = new Map<string,Rule>()
+    const incomplete = new Set<Patch>()
+    const scoped = expandRoleRules(extracted.templates,blocks,assignments,{origins,patches,prior:input.prior,incomplete})
+    for (const patch of incomplete) {
+      extracted.warnings.push({source:patch.source,reason:"No complete prior setting for this target"})
+    }
+    const names = new Set(extracted.presets.map(p=>p.name))
+    // Both verified subsets currently have the same operations.
+    const defaults = presetRules(extracted.presets[0]?.name ?? preset,blocks,assignments)
+    if (names.size>1) extracted.warnings.push({source:extracted.presets[0]!.source,reason:"Only shared APA layout rules applied"})
     const resolution = resolveRules([...defaults.rules,...scoped.rules,...overrides])
+    const pending = new Map(resolution.pending.map(r=>[r.ruleId,r]))
+    const texts = new Map(groups.flatMap(g=>g.blocks.map(b=>[b.id,b.text] as const)))
+    const decisions = []
+    const choices = new Map<string,z.infer<typeof Decision>>()
+    for (const conflict of resolution.conflicts) {
+      const candidates = conflict.ruleIds.map(id=>pending.get(id)!)
+      const templates = candidates.map(r=>origins.get(r.ruleId) ?? reject())
+      // Resolve equivalent conflicts once for all occurrences of the same role.
+      const key = templates.map(t=>hash(t)).sort().join(":")
+      let choice = choices.get(key)
+      if (!choice) {
+        const options = templates.map(rule=>({id:rule.ruleId,rule,text:texts.get(segments.get(rule.ruleId)!)!}))
+        choice = options.length>256 || Buffer.byteLength(JSON.stringify(options))>400_000 || choices.size>=320
+          ? {ruleId:null,reason:"Conflict exceeds analysis limit"}
+          : Decision.parse(await this.#ask({task:"resolve",blocks:options,before:"",after:""}))
+        choices.set(key,choice)
+      }
+      const selected = candidates[templates.findIndex(t=>t.ruleId===choice.ruleId)]
+      if (choice.ruleId!==null && !selected) reject()
+      if (selected) resolution.rules.push(selected)
+      else extracted.warnings.push({source:candidates[0]!.source,reason:choice.reason})
+      decisions.push({target:conflict.target,feature:conflict.feature,candidates,
+        ruleId:selected?.ruleId ?? null,reason:choice.reason})
+    }
+    const rules = mergeChanges(input.prior,resolution.rules)
     return { documentId, structureKey, requirementsKey, model, corrections, assignments,
-      ...extracted, ...resolution, skipped: [...defaults.skipped,...scoped.skipped],
+      ...extracted, ...resolution, applied:resolution.rules.length, rules, decisions, conflicts:[], pending:[],
+      skipped: [...defaults.skipped,...scoped.skipped],
       unmatched: [...defaults.unmatched,...scoped.unmatched], unsupported: defaults.unsupported }
   }
 }

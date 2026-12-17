@@ -41,14 +41,14 @@ test("table text omits nulls, preserves zero and supports line spacing", async (
     spaceAfterPt: null, lineSpacing: { mode: "multiple", value: 1.5 } }
   const proposal = { id: "g1", target: "dataTable", feature: "tableText",
     value: { all: null, header, body: null, firstColumn: null } }
-  const text = JSON.stringify({ proposals: [proposal], warnings: [] })
+  const text = JSON.stringify({ presets:[], proposals: [proposal], warnings: [] })
   const mock = vi.fn<typeof fetch>().mockResolvedValue(Response.json({
     ...success, output: [{ ...message, content: [{ type: "output_text", text }] }],
   }))
   vi.stubGlobal("fetch", mock)
   const result = await provider.analyze({ task: "requirements", before: "", after: "",
     preset: "custom", blocks: [{ id: "g1", text: "Header spacing" }] })
-  expect(result).toEqual({ proposals: [{ ...proposal, value: {
+  expect(result).toEqual({ presets:[], proposals: [{ ...proposal, value: {
     header: { spaceBeforePt: 0, lineSpacing: header.lineSpacing },
   } }], warnings: [] })
   const { text: { format } } = JSON.parse(String(mock.mock.calls[0]![1]!.body))
@@ -92,4 +92,16 @@ test("timeouts abort the transport with a sanitized error", async () => {
   })))
   await expect(openAIProvider({ apiKey, model, timeoutMs: 10 }).analyze(request))
     .rejects.toThrow(/^OpenAI request timed out$/)
+})
+
+test("resolution accepts only a candidate ID or abstention and an explanation",async ()=>{
+  const reply = (data:unknown)=>Response.json({...success,output:[{...message,content:[
+    {type:"output_text",text:JSON.stringify(data)}]}]})
+  const decision = {ruleId:null,reason:"Equally explicit"}
+  const mock = vi.fn<typeof fetch>().mockResolvedValueOnce(reply(decision))
+    .mockResolvedValueOnce(reply({...decision,value:99}))
+  vi.stubGlobal("fetch",mock)
+  const input = {task:"resolve" as const,blocks:[],before:"",after:""}
+  await expect(provider.analyze(input)).resolves.toEqual(decision)
+  await expect(provider.analyze(input)).rejects.toThrow("OpenAI analysis failed")
 })

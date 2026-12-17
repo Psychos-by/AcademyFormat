@@ -1,42 +1,15 @@
 import Fastify, { type FastifyRequest } from "fastify"
 import { z } from "zod"
-import { Assignment, Feature, Rule, StableId } from "@academy/core"
 import { openManuscript } from "@academy/docx"
 import { extractGuides } from "@academy/instructions"
-import type { Store, Settings } from "@academy/persistence"
+import type { Store } from "@academy/persistence"
 
 const id = z.uuid()
-const decisions = z.strictObject({
-  corrections:Assignment.array().max(20_000),
-  overrides:z.array(z.strictObject({target:StableId,feature:Feature,value:z.unknown()})).max(20_000),
-  confirmedHeaders:StableId.array().max(20_000), protectedIds:StableId.array().max(20_000),
-  acceptWarnings:z.boolean(),
-}).partial()
-const submission = decisions.extend({
-  parent:id.optional(), guides:id.array().max(20).optional(), notes:z.string().max(100_000).optional(),
-  preset:z.enum(["custom","apa7","apa7-pl"]).optional(),
-})
-type Changes = z.infer<typeof submission>
-
-function settings(change:Changes, guides:string[], filenames:string[], prior?:Settings): Settings {
-  const base = prior?.request
-  const notes = change.notes ?? base?.notes ?? ""
-  const preset = change.preset ?? base?.preset ?? "custom"
-  const overrides = change.overrides?.map((rule,i) => Rule.parse({
-    ...rule,ruleId:"manual-"+i,source:{kind:"override",sourceId:"student"},
-  })) ?? base?.overrides ?? []
-  if (!guides.length && !notes.trim() && preset === "custom" && !overrides.length)
-    throw new BadInput("Requirements needed")
-  const corrections = change.corrections ?? base?.corrections ?? []
-  for (const keys of [overrides.map(r=>r.target+":"+r.feature),corrections.map(r=>r.id),guides]) {
-    if (new Set(keys).size !== keys.length) throw new BadInput("Duplicate input")
-  }
-  return {schemaVersion:1,analysisVersion:"analysis-v2",roles:[],rules:[],operations:[],guides,
-    request:{notes,preset,filenames,overrides,corrections,
-      confirmedHeaders:change.confirmedHeaders ?? base?.confirmedHeaders ?? [],
-      protectedIds:change.protectedIds ?? base?.protectedIds ?? [],
-      acceptWarnings:change.acceptWarnings ?? false}}
-}
+const notes = z.string().trim().min(1).max(100_000)
+const submission = z.union([
+  z.strictObject({requestId:id,guides:id.array().max(20).default([]),notes:notes.optional()}),
+  z.strictObject({requestId:id,currentId:id,notes}),
+])
 
 class BadInput extends Error {}
 function token(request:FastifyRequest) {
@@ -55,6 +28,7 @@ export function createApi(store:Store, provider:"offline"|"openai" = "offline") 
     if (req.routeOptions.url !== "/api/sessions") await store.authorize(token(req))
   })
   app.setErrorHandler((err,_,reply)=>{
+    if (err instanceof Error && err.message==="Conflict") return reply.code(409).send({error:"Stale or conflicting request"})
     if (err instanceof BadInput) return reply.code(400).send({error:err.message})
     if (err instanceof Error && err.message === "Unavailable") return reply.code(404).send({error:"Unavailable"})
     if (err instanceof Error && err.message === "Guide limit") return reply.code(400).send({error:"Guide limit"})
@@ -102,26 +76,24 @@ export function createApi(store:Store, provider:"offline"|"openai" = "offline") 
   app.post("/api/revisions",async (req,reply)=>{
     const input = submission.parse(req.body)
     const owner = token(req)
-    const parent = input.parent ? await store.revision(owner,input.parent) : undefined
-    if (parent && parent.state !== "READY") throw new BadInput("Parent must be ready")
-    const guides = input.guides ?? parent?.settings.guides ?? []
+    const parent = "currentId" in input ? input.currentId : undefined
+    const guides = "guides" in input ? input.guides : []
+    if (!guides.length && !input.notes) throw new BadInput("Requirements needed")
     if (new Set(guides).size !== guides.length) throw new BadInput("Duplicate input")
-    const names = await store.guideNames(owner,guides)
-    const job = await store.enqueue(owner,settings(input,guides,names,parent?.settings),input.parent)
+    const filenames = await store.guideNames(owner,guides)
+    const job = await store.enqueue(owner,{
+      schemaVersion:1,analysisVersion:"analysis-v3",roles:[],rules:[],operations:[],guides,
+      request:{notes:input.notes ?? "",filenames},
+    },parent,input.requestId)
     return reply.code(202).send({id:job})
   })
-  app.get("/api/revisions",async req=>store.history(token(req)))
+  app.get("/api/session",async req=>store.status(token(req)))
+  app.post("/api/undo",async req=>{
+    const input = z.strictObject({currentId:id,confirmed:z.literal(true)}).parse(req.body)
+    return store.undo(token(req),input.currentId)
+  })
   const route = "/api/revisions/:id"
   app.get(route,async req=>store.revision(token(req),revisionId(req)))
-  app.post(route+"/review",async (req,reply)=>{
-    const owner = token(req)
-    const key = revisionId(req)
-    const previous = await store.revision(owner,key)
-    if (previous.state !== "NEEDS_REVIEW") throw new BadInput("No pending review")
-    const {guides,request} = previous.settings
-    await store.resume(owner,key,settings(decisions.parse(req.body),guides,request!.filenames,previous.settings))
-    return reply.code(202).send({id:key})
-  })
   app.post(route+"/retry",async (req,reply)=>{
     const key = revisionId(req)
     await store.retry(token(req),key)

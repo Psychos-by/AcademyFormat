@@ -67,11 +67,18 @@ const tableText = z.strictObject({
 }).partial().refine(nonempty)
 
 const mm = z.number().min(0).max(500)
+const numbering = z.strictObject({
+  alignment:z.enum(["left","center","right"]), fontFamily:text.fontFamily,
+  fontSizePt:text.fontSizePt, hideFirst:z.boolean(),
+})
+const captionParts = z.strictObject({numberBold:z.boolean(), titleItalic:z.boolean()})
+export const CompoundPatch = z.discriminatedUnion("feature",[
+  z.strictObject({feature:z.literal("captionParts"),value:captionParts.partial().refine(nonempty)}),
+  z.strictObject({feature:z.literal("pageNumbering"),value:numbering.partial().refine(nonempty)}),
+  z.strictObject({feature:z.literal("tableBorders"),value:borders.partial().refine(nonempty)}),
+])
 const sectionProperties = [
-  property("pageNumbering", z.strictObject({
-    alignment:z.enum(["left","center","right"]), fontFamily:text.fontFamily,
-    fontSizePt:text.fontSizePt, hideFirst:z.boolean(),
-  })),
+  property("pageNumbering", numbering),
   property("refreshToc", z.boolean()),
   property("paperSize", z.enum(["A4","A5","Letter","Legal"])),
   property("orientation", z.enum(["portrait","landscape"])),
@@ -83,7 +90,7 @@ export const sectionFeatures = new Set<string>(sectionProperties.map(p => p.shap
 
 export const Rule = z.discriminatedUnion("feature", [
   ...sectionProperties,
-  property("captionParts", z.strictObject({numberBold:z.boolean(), titleItalic:z.boolean()})),
+  property("captionParts", captionParts),
   property("color", z.string().regex(/^[0-9a-fA-F]{6}$/)),
   property("headingLevel", z.union([z.literal(1), z.literal(2), z.literal(3)])),
   property("leftIndentMm", z.number().min(-500).max(500)),
