@@ -1,0 +1,16 @@
+(version 1)
+(allow default)
+; LibreOffice uses a local SingleOfficeIPC socket even with a unique profile.
+(define office-pipe (regex #"^/private/tmp/OSL_PIPE_[0-9]+_SingleOfficeIPC_[a-fA-F0-9]+$"))
+(deny network*)
+(allow network* (local unix-socket office-pipe) (remote unix-socket office-pipe))
+(deny file-read-data file-write*)
+(allow file-read-data
+  (literal "/") (literal "/private") (literal "/private/tmp")
+  (subpath "/Applications/LibreOffice.app") (subpath "/System")
+  (subpath "/usr") (subpath "/bin") (subpath "/Library/Fonts")
+  (subpath "/dev") (subpath "/private/etc") (subpath "/private/var/db/timezone"))
+; Permit the directory writability check without granting arbitrary child writes.
+(allow file-write-data (literal "/private/tmp"))
+(allow file-write* (literal "/dev/null") office-pipe)
+(allow file-read-data file-write* (subpath (param "JOB")))

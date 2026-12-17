@@ -40,3 +40,17 @@ The DOCX reader currently accepts Transitional DOCX with UTF-8 XML, up to 25 MiB
 Run `node tests/table-example.ts` to exercise the DOCX adapter with a synthetic Polish table, scripted analysis and preset. The original and result go to `artifacts/tables/`. See [table verification](docs/evidence/P05.md) for optional rendering commands.
 
 Run `pnpm exec vitest run tests/analysis.test.ts tests/openai.test.ts` for offline analysis and mocked HTTP tests. The default suite never needs an API key. Server integration must instantiate `openAIProvider({ apiKey, model })` with private configuration and create a separate `AnalysisSession` per authorized session. No live integration is required for local development.
+
+## Local PDF previews on macOS
+
+Install LibreOffice in /Applications and open the app once if macOS requires approval. The adapter launches `/Applications/LibreOffice.app/Contents/MacOS/soffice` directly. No PATH change, running office process or Codex runtime is required. The verified build is 26.8.3.1 on macOS arm64. The integration test needs macOS sandbox-exec, the standard nc utility and permission to bind a temporary loopback listener for its isolation check.
+
+```sh
+/Applications/LibreOffice.app/Contents/MacOS/soffice --version
+pnpm check
+pnpm test:preview
+```
+
+The default suite mocks the converter. The separate integration command launches the installed app under the project sandbox profile and writes synthetic PDFs to ignored `artifacts/preview/`. It requires a macOS terminal that allows launching sandbox-exec. Other platforms and failed sandbox launches produce an error. There is no unrestricted fallback.
+
+Use `prepareRevision(manuscript, candidate, operations)` from `@academy/preview` to validate and render one revision. Use the immutable original and an empty operation list for its original preview. `publishRevision(store, lease, manuscript, candidate, operations)` publishes the validated DOCX and PDF together. Pass missing font names to the review UI. The comparison covers explicit DOCX font names and observed PDF names, including subset prefixes. It cannot certify layout parity with Word. See [preview evidence and limits](docs/evidence/P10.md).

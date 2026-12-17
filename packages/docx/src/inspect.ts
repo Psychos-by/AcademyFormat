@@ -203,3 +203,19 @@ function protectedXml(doc: Document) {
   }
   return new XMLSerializer().serializeToString(root)
 }
+
+// Explicit run requests only. Theme and style inheritance require separate resolution.
+export async function requestedFonts(input: Uint8Array) {
+  const { docs } = await readPackage(input)
+  const fonts = new Set<string>()
+  for (const [path,doc] of docs) {
+    if (!/^word\/(document|header\d*|footer\d*|footnotes|endnotes)\.xml$/.test(path)) continue
+    for (const el of Array.from(doc.getElementsByTagNameNS(W,"rFonts"))) {
+      for (const key of ["ascii","hAnsi","eastAsia","cs"]) {
+        const value = el.getAttributeNS(W,key)?.trim()
+        if (value) fonts.add(value)
+      }
+    }
+  }
+  return [...fonts].sort()
+}

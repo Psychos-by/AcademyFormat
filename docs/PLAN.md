@@ -7,12 +7,12 @@ Read [agent instructions](../AGENTS.md), [scope](MVP.md), [contracts and decisio
 | Field | Current value |
 |---|---|
 | Last update | 2026-12-17 |
-| Phase | P01–P05, P08, P09 and P11 DONE. No release candidate yet. |
-| Resume at | P10. Use the installed macOS LibreOffice executable explicitly, isolate the conversion process and report font substitutions. P06 remains independently ready. |
-| Next technical decision | P10. Choose a network-disabled renderer boundary and check requested fonts against actual PDF fonts. |
-| Last verification | Installed LibreOffice 26.8.3.1 exported both B copies. Table appearance checked. Arial absent from PDF font names. Previous suite passed 107 Vitest and 8 PostgreSQL checks. |
-| Blockers | No blocker for development. Renderer isolation and font fidelity remain unverified. Docker, live OpenAI, Word and Zotero remain later checks. |
-| Working tree | Local main ahead of origin/main by 50a19b2 and 6e38702. P05 and P09 changes remain uncommitted. |
+| Phase | P01–P05 and P08–P11 DONE. Nine of fifteen tasks complete. No release candidate yet. |
+| Resume at | P06. Extend the writer and validator to page geometry and paragraph formatting on A. Recheck protected content and B/C previews. |
+| Next technical decision | P06. Isolate native styles from protected sections and cell paragraphs. |
+| Last verification | 2026-12-17. Clean offline frozen install, type check, 118 Vitest, 4 real preview and 8 PostgreSQL checks passed. [Preview evidence](evidence/P10.md). |
+| Blockers | None for P06. Arial substitution, synthetic chart fidelity, deployment isolation, Docker, live OpenAI, Word and Zotero remain open. |
+| Working tree | Local main. P05/P09 baseline 93842bf. P10 follows locally. Inspect Git status before resuming. |
 
 ## How to track work
 
@@ -31,7 +31,7 @@ Use TODO, ACTIVE, BLOCKED or DONE. A TODO row is ready when all dependencies are
 | P07 | TODO | P06 | Implement F06–F08 captions, footnotes, bibliography, simple page numbering and existing TOC handling. Pass automated T05. | — |
 | P08 | DONE | P03 | Implement DOCX, text-PDF and TXT guide extractors, provenance, preset subsets F09 and rule resolution. Build D. Verify T06 including conflicts and unsupported formats. | [Preset evidence](evidence/P08.md), tests/extract.test.ts |
 | P09 | DONE | P08 | Implement OpenAI and fake adapters, independent role and requirement analysis, chunk reconciliation, corrections and caching. Pass offline T07 and verify AI reuse rules from T09. | tests/analysis.test.ts, tests/openai.test.ts, D07 |
-| P10 | ACTIVE | P05 | Add isolated LibreOffice renderer and internal PDF artifacts. Render candidate copies, check fonts and visual T03–T04, test T08 failure paths. Document reproducible renderer setup. | 2026-12-17 installed-app smoke test only |
+| P10 | DONE | P05 | Add isolated LibreOffice renderer and internal PDF artifacts. Render candidate copies, check fonts and visual T03–T04, test T08 failure paths. Document reproducible renderer setup. | [Preview evidence](evidence/P10.md), D08 |
 | P11 | DONE | P03 | Add PostgreSQL, migrations, session-scoped artifact storage, revision records, leased worker queue and cleanup. Exercise T11 and storage portion of T10. | tests/persistence.integration.ts, 2026-12-17 log |
 | P12 | TODO | P07, P09, P10, P11 | Integrate API, worker, immutable revisions, review/resume and authorized downloads. Test T08–T11 via API, including retries, invalidation and deletion races. | — |
 | P13 | TODO | P12 | Build React upload and progress flow, source/conflict review, role correction, settings, original/formatted preview, history and download. Pass T09 in browser. | — |
@@ -111,6 +111,13 @@ Append a short entry for every working session. Keep the latest actionable state
 - Changed docs/PLAN.md only. Verified `/Applications/LibreOffice.app/Contents/MacOS/soffice --version` (26.8.3.1). On disposable copies of the synthetic table example, ran `/Applications/LibreOffice.app/Contents/MacOS/soffice -env:UserInstallation=file://$PWD/profile --headless --convert-to pdf original.docx formatted.docx`. The Codex sandbox produced no output. Outside it, both exported successfully. Both DOCX copies matched the originals with cmp.
 - Inspected `pdftoppm -r 95 -f 1 -singlefile -png -H 315 formatted.pdf formatted` and the equivalent original. Three rules and alignment visible. Repeated with a fresh profile and minimal environment, identical crops. Fontconfig warnings persisted. PDF BaseFont names include Liberation Sans and Carlito, no Arial despite explicit DOCX settings and a local Arial.ttf.
 - No code changes, full suite skipped. Next implement P10 process isolation, timeouts, PDF checks and font reporting. No release status change.
+
+### 2026-12-17 — P10 complete
+
+- Verified the previous work with `pnpm check` (107 tests), ran `git diff --cached --check` and committed P05/P09 as 93842bf locally.
+- Added packages/preview, DOCX explicit font inspection, workspace links, tests/preview.test.ts and tests/preview.integration.ts. Reused the synthetic generator in tests/table-example.ts. Updated README, ARCHITECTURE D08 and [P10 evidence](evidence/P10.md). Early sandbox launches failed until LibreOffice had a job-local working directory, explicit data read permission and scoped local IPC.
+- In a clean copy ran `pnpm install --offline --frozen-lockfile --ignore-scripts && pnpm check && pnpm test:preview && node --test tests/persistence.integration.ts`. Strict type check, 118/118 Vitest, 4/4 real renderer and 8/8 database checks passed. Reviewed Git changes and the page images. Only synthetic material used. No live OpenAI, browser, container, Word or Zotero checks, which belong to later tasks.
+- macOS renderer only. Arial substitution detected and synthetic chart area blank. The T03/T04 preview and T08 failure subsets do not establish release acceptance. Next implement P06 on fixture A.
 
 ### Entry template
 

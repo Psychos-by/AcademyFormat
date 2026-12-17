@@ -23,6 +23,9 @@ importers:
       '@academy/persistence':
         specifier: workspace:*
         version: link:packages/persistence
+      '@academy/preview':
+        specifier: workspace:*
+        version: link:packages/preview
       '@office-kit/docx':
         specifier: 0.2.2
         version: 0.2.2
@@ -113,6 +116,15 @@ importers:
       zod:
         specifier: 4.6.7
         version: 4.6.7
+
+  packages/preview:
+    dependencies:
+      '@academy/docx':
+        specifier: workspace:*
+        version: link:../docx
+      pdfjs-dist:
+        specifier: 6.5.438
+        version: 6.5.438
 
 packages:
 
