@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { Conflict, PlanningInput, Role, Rule, plan } from "@academy/core"
+import { captionRoles, safeTitleSetting, Conflict, PlanningInput, Role, Rule, plan } from "@academy/core"
 import { z } from "zod"
 
 // The server supplies source kinds. Only confirmed user decisions are overrides.
@@ -61,10 +61,12 @@ export function expandRoleRules(input: unknown, blocks: unknown, assignments: un
     const role = Role.parse(template.target)
     let matched = false
     for (const block of inventory.blocks) {
-      if (roles.get(block.id) !== role) continue
+      const assigned = roles.get(block.id)!
+      if (assigned !== role && !(role === "caption" && captionRoles.has(assigned))) continue
       matched = true
       const target = block.id
-      if (block.protected || block.landscape || titleSections.has(target) || ["titlePage", "layoutTable", "unknown"].includes(role)) {
+      if (((block.protected || titleSections.has(target)) && !(role === "section" && safeTitleSetting(template))) ||
+          block.landscape || ["titlePage", "layoutTable", "unknown"].includes(role)) {
         skipped.push({ target, ruleId: template.ruleId, reason: "protected" })
         continue
       }

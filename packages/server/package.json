@@ -1,0 +1,16 @@
+{
+  "name": "@academy/server",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@academy/core": "workspace:*",
+    "@academy/docx": "workspace:*",
+    "@academy/instructions": "workspace:*",
+    "@academy/intelligence": "workspace:*",
+    "@academy/persistence": "workspace:*",
+    "@academy/preview": "workspace:*",
+    "fastify": "5.12.10",
+    "zod": "4.6.7"
+  }
+}

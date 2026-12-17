@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 import {
-  sectionFeatures, Assignment, Block, Feature, Role, Rule, SourceLocation, StableId, plan,
+  captionRoles, sectionFeatures, Assignment, Block, Feature, Role, Rule, SourceLocation, StableId, plan,
 } from "@academy/core"
 import { expandRoleRules, presetRules, resolveRules } from "@academy/instructions"
 import { z } from "zod"
@@ -185,6 +185,7 @@ export class AnalysisSession {
           seen.add(key)
           visited.add(id)
           const source = sources.get(id)!
+          if (feature === "captionParts" && !captionRoles.has(target)) reject()
           if (feature === "headingLevel" && target !== "heading" + value) reject()
           result.templates.push(Rule.parse({ ruleId: hash([requirementsKey,key]), source, target, feature, value }))
         }

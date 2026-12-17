@@ -2,7 +2,7 @@
 
 AcademyFormat will format a student's existing Word document according to uploaded guidelines and notes. Students will inspect a preview, adjust the rules and download an editable DOCX. Basic table formatting is a release requirement.
 
-The workspace contains shared contracts and synthetic DOCX experiments. See the [living implementation plan](docs/PLAN.md) for what works today, where to resume and the latest verification results.
+The workspace includes a local API, worker, DOCX formatter and preview renderer. See the [living implementation plan](docs/PLAN.md) for what works today, where to resume and the latest verification results.
 
 | Start here | Use it for |
 |---|---|
@@ -39,7 +39,7 @@ The DOCX reader currently accepts Transitional DOCX with UTF-8 XML, up to 25 MiB
 
 Run `node tests/table-example.ts` to exercise the DOCX adapter with a synthetic Polish table, scripted analysis and preset. The original and result go to `artifacts/tables/`. See [table verification](docs/evidence/P05.md) for optional rendering commands.
 
-Run `pnpm exec vitest run tests/analysis.test.ts tests/openai.test.ts` for offline analysis and mocked HTTP tests. The default suite never needs an API key. Server integration must instantiate `openAIProvider({ apiKey, model })` with private configuration and create a separate `AnalysisSession` per authorized session. No live integration is required for local development.
+Run `pnpm exec vitest run tests/analysis.test.ts tests/openai.test.ts` for offline analysis and mocked HTTP tests. The default suite never needs an API key. The worker creates a fresh analysis context per job and stores reusable results within the owning session. No live integration is required for local development.
 
 ## Local PDF previews on macOS
 
@@ -60,3 +60,18 @@ Use `prepareRevision(manuscript, candidate, operations)` from `@academy/preview`
 Run `pnpm exec vitest run tests/layout.test.ts tests/paragraph.test.ts tests/section.test.ts` for the focused layout checks. The native `pnpm test:preview` suite also creates `artifacts/preview/layout-formatted.docx`, `layout-original.pdf` and `layout-formatted.pdf`. These synthetic examples use supplied block roles and run without a model key. See [layout evidence](docs/evidence/P06.md).
 
 Local development and testing use native Node.js, PostgreSQL and LibreOffice. Docker Compose is reserved for the VPS deployment track.
+
+## Local API and worker
+
+With a native PostgreSQL server running on its default macOS socket, create a dedicated development database once. From the repository root run
+
+```sh
+createdb -h /tmp academyformat
+pnpm dev:api
+```
+
+The server applies migrations, listens on `127.0.0.1:3000` and runs one background worker. Set `DATABASE_URL` to use a different dedicated database or `PORT` to change the listener. Keep the same database and ignored `private/artifacts/` directory across restarts. Stop with Ctrl+C. The browser client is scheduled for P13.
+
+Default offline mode marks roles unknown and instructions unsupported so you can test review and provide manual decisions without network calls. Live processing requires explicit `ACADEMY_PROVIDER=openai`, `OPENAI_API_KEY` and `OPENAI_MODEL` in the server environment. That mode sends structure previews and requirements to OpenAI. Use synthetic data for local work.
+
+Run `pnpm test:api` for the HTTP integration test with native PostgreSQL tools and LibreOffice. It creates a separate temporary cluster, uses loopback HTTP and synthetic fixtures, and requires no API key or running database. See [API usage and checks](docs/evidence/P12.md).

@@ -10,7 +10,9 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "check": "pnpm typecheck && pnpm test",
-    "test:preview": "node --test tests/preview.integration.ts"
+    "test:preview": "node --test tests/preview.integration.ts",
+    "test:api": "node --test tests/api.integration.ts",
+    "dev:api": "node packages/server/src/start.ts"
   },
   "devDependencies": {
     "@academy/core": "workspace:*",
@@ -25,6 +27,7 @@
     "typescript": "7.0.2",
     "vitest": "5.1.2",
     "@academy/intelligence": "workspace:*",
-    "@academy/preview": "workspace:*"
+    "@academy/preview": "workspace:*",
+    "@academy/server": "workspace:*"
   }
 }

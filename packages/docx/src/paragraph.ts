@@ -112,7 +112,8 @@ export function formatCellParagraph(p: Element, rules: readonly Rule[]) {
 }
 
 export function formatParagraph(p: Element, rules: readonly Rule[], headingStyleId?: string) {
-  apply(p,rules,false,headingStyleId)
+  apply(p,rules.filter(r => r.feature !== "captionParts"),false,headingStyleId)
+  for (const rule of rules) if (rule.feature === "captionParts") formatCaption(p,rule)
 }
 
 function apply(p: Element, rules: readonly Rule[], inCell: boolean, headingStyleId?: string) {
@@ -175,5 +176,42 @@ function apply(p: Element, rules: readonly Rule[], inCell: boolean, headingStyle
       }
       default: throw Error("Unsupported paragraph rule")
     }
+  }
+}
+
+// A boundary can fall inside a run. Clone only plain text runs, retaining
+// every existing property and every character, including separator whitespace.
+function formatCaption(p: Element, rule: Extract<Rule,{feature:"captionParts"}>) {
+  if (Array.from(p.childNodes).some(n => n.nodeType === 1 && n.namespaceURI !== W))
+    throw Error("Complex caption")
+  const runs = children(p).filter(el => el.localName !== "pPr")
+  const eligible = new Set(textRuns(p,false))
+  const texts = runs.map(run => {
+    const content = children(run).filter(el => el.localName !== "rPr")
+    if (!eligible.has(run) || content.length !== 1 || content[0]?.localName !== "t" ||
+        Array.from(run.childNodes).some(n => n.nodeType === 1 && n.namespaceURI !== W))
+      throw Error("Complex caption")
+    return content[0]
+  })
+  const value = texts.map(t => t.textContent).join("")
+  const boundary = /^\s*(?:Rysunek|Rys\.|Rycina|Ryc\.|Tabela|Tab\.|Figure|Fig\.|Table)\s+\d+(?:\.\d+)*(?:[.:]|\s*[-–—])?\s+(?=\S)/iu.exec(value)?.[0].length
+  if (!boundary) throw Error("Ambiguous caption")
+  let offset = 0
+  for (const [i,text] of texts.entries()) {
+    const run = runs[i]!
+    const original = text.textContent!
+    const split = boundary - offset
+    offset += original.length
+    if (split > 0 && split < original.length) {
+      const tail = run.cloneNode(true) as Element
+      const next = children(tail).find(n => n.localName === "t")!
+      text.textContent = original.slice(0,split)
+      next.textContent = original.slice(split)
+      text.setAttributeNS("http://www.w3.org/XML/1998/namespace","xml:space","preserve")
+      p.insertBefore(tail,run.nextSibling)
+      font(property(tail,"rPr"),{...rule,feature:"italic",value:rule.value.titleItalic})
+    }
+    font(property(run,"rPr"),split > 0 ? {...rule,feature:"bold",value:rule.value.numberBold}
+      : {...rule,feature:"italic",value:rule.value.titleItalic})
   }
 }

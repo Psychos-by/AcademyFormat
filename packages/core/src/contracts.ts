@@ -15,7 +15,7 @@ export const Block = z.strictObject({
 
 export const Role = z.enum([
   "unknown", "titlePage", "abstract", "keywords", "contents", "introduction",
-  "heading1", "heading2", "heading3", "body", "quote", "list", "caption",
+  "heading1", "heading2", "heading3", "body", "quote", "list", "caption", "figureCaption", "tableCaption",
   "bibliography", "conclusions", "appendix", "dataTable", "layoutTable",
   "cell", "figure", "footnote", "section",
 ])
@@ -68,6 +68,11 @@ const tableText = z.strictObject({
 
 const mm = z.number().min(0).max(500)
 const sectionProperties = [
+  property("pageNumbering", z.strictObject({
+    alignment:z.enum(["left","center","right"]), fontFamily:text.fontFamily,
+    fontSizePt:text.fontSizePt, hideFirst:z.boolean(),
+  })),
+  property("refreshToc", z.boolean()),
   property("paperSize", z.enum(["A4","A5","Letter","Legal"])),
   property("orientation", z.enum(["portrait","landscape"])),
   property("marginTopMm", mm), property("marginBottomMm", mm),
@@ -78,6 +83,7 @@ export const sectionFeatures = new Set<string>(sectionProperties.map(p => p.shap
 
 export const Rule = z.discriminatedUnion("feature", [
   ...sectionProperties,
+  property("captionParts", z.strictObject({numberBold:z.boolean(), titleItalic:z.boolean()})),
   property("color", z.string().regex(/^[0-9a-fA-F]{6}$/)),
   property("headingLevel", z.union([z.literal(1), z.literal(2), z.literal(3)])),
   property("leftIndentMm", z.number().min(-500).max(500)),
@@ -101,6 +107,9 @@ export const Rule = z.discriminatedUnion("feature", [
   property("repeatHeader", z.boolean()),
 ])
 export type Rule = z.infer<typeof Rule>
+export const captionRoles = new Set<string>(["caption","figureCaption","tableCaption"])
+export const safeTitleSetting = (rule:Rule) => rule.feature === "refreshToc" ||
+  (rule.feature === "pageNumbering" && rule.value.hideFirst)
 export const Feature = z.enum(Rule.options.map(option => option.shape.feature.value))
 export const Capabilities = z.partialRecord(Feature, z.boolean())
 

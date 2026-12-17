@@ -1,13 +1,15 @@
 import { createHash } from "node:crypto"
-import { Block, Operation, type Rule } from "@academy/core"
+import { Block, Operation, safeTitleSetting, type Rule } from "@academy/core"
 import { zipSync } from "fflate"
 import { XMLSerializer, type Document, type Element } from "@xmldom/xmldom"
 import { headingStyles } from "./headings.ts"
+import { applyPagination, hasToc } from "./pagination.ts"
 import { formatParagraph } from "./paragraph.ts"
 import { formatSection } from "./section.ts"
 import { formatTable } from "./table.ts"
 import { main, readPackage, W } from "./package.ts"
 
+const footnotes = "word/footnotes.xml"
 type Physical = ReturnType<typeof Block.parse>
 type Position = {table: number, row: number, column: number}
 type Detail = {
@@ -49,6 +51,11 @@ function inventory(pkg: Awaited<ReturnType<typeof readPackage>>) {
     if (kind) {
       const id = "b_" + documentId.slice(0,24) + "_" + (blocks.length + 1)
       const block: Physical = { id, kind, protected: locked }
+      if (kind === "footnote") {
+        const paragraphs = descendants(el,"p")
+        block.protected ||= !paragraphs.length || paragraphs.some(p => p.parentNode !== el) ||
+          ["fldChar","instrText","fldSimple","tbl"].some(k => descendants(el,k).length)
+      }
       if (kind === "cell" && parentId) block.tableId = parentId
       const detail: Detail = {id}
       if (parentId) detail.parentId = parentId
@@ -166,6 +173,8 @@ export async function openManuscript(input: Uint8Array, confirmedHeaders: readon
         ? "nested-table" : "protected-layout",
   }))
 
+  if (hasToc(pkg.body)) warnings.push({target:documentId,reason:"toc-refresh-required"})
+
   function changes(operations: readonly Operation[]) {
     const groups = new Map<string,{rules:Rule[], cells:Map<string,Rule[]>}>()
     const layout = new Map<string,Rule[]>()
@@ -178,8 +187,9 @@ export async function openManuscript(input: Uint8Array, confirmedHeaders: readon
         throw Error("Invalid operation target")
       keys.add(key)
       ids.add(rule.ruleId)
-      if (block.kind === "section" || block.kind === "paragraph") {
-        if (block.protected || anchors.get(block.id)?.part !== main ||
+      if (block.kind === "section" || block.kind === "paragraph" || block.kind === "footnote") {
+        if ((block.protected && !(block.kind === "section" && safeTitleSetting(rule))) ||
+            anchors.get(block.id)?.part !== (block.kind === "footnote" ? footnotes : main) ||
             (block.landscape && rule.source.kind !== "override")) throw Error("Protected layout target")
         const list = layout.get(block.id) ?? []
         list.push(rule)
@@ -207,23 +217,35 @@ export async function openManuscript(input: Uint8Array, confirmedHeaders: readon
     const copy = await readPackage(pkg.original)
     const fresh = inventory(copy)
     const styles = headingStyles(copy)
+    let editedNotes = false
     for (const [id,rules] of layout) {
       const node = fresh.anchors.get(id)!.element
       if (node.localName === "sectPr") {
-        formatSection(node,rules)
-        if (!node.parentNode) copy.body.getElementsByTagNameNS(W,"body")[0]!.appendChild(node)
+        const pagination: Rule[] = rules.filter(r => r.feature === "pageNumbering" || r.feature === "refreshToc")
+        formatSection(node,rules.filter(r => !pagination.includes(r)))
+        applyPagination(copy,node,pagination)
+        if (!node.parentNode && rules.some(r => r.feature !== "refreshToc"))
+          copy.body.getElementsByTagNameNS(W,"body")[0]!.appendChild(node)
+      } else if (node.localName === "footnote") {
+        if (rules.some(r => r.feature === "captionParts")) throw Error("Expected caption")
+        for (const paragraph of descendants(node,"p")) formatParagraph(paragraph,rules)
+        editedNotes = true
       } else {
         const heading = rules.find(r => r.feature === "headingLevel")
         formatParagraph(node,rules,heading && styles.resolve(node,heading.value))
       }
     }
+    if (editedNotes)
+      copy.parts.set(footnotes,Buffer.from(new XMLSerializer().serializeToString(copy.docs.get(footnotes)!)))
     styles.save()
     for (const [id,group] of groups) {
       const cells = new Map<Element,Rule[]>()
       for (const [cellId,rules] of group.cells) cells.set(fresh.anchors.get(cellId)!.element,rules)
       formatTable(fresh.anchors.get(id)!.element,physical.get(id)!.confirmedHeader === true,group.rules,cells)
     }
-    copy.parts.set(main,Buffer.from(new XMLSerializer().serializeToString(copy.body)))
+    if (groups.size || [...layout].some(([id,rules]) => physical.get(id)!.kind !== "footnote" &&
+        rules.some(r => r.feature !== "refreshToc")))
+      copy.parts.set(main,Buffer.from(new XMLSerializer().serializeToString(copy.body)))
     return copy.parts
   }
 
@@ -236,8 +258,17 @@ export async function openManuscript(input: Uint8Array, confirmedHeaders: readon
       const part = output.parts.get(path)
       if (!part || !original.equals(part)) throw Error("Unexpected DOCX change")
     }
-    if (parsed.length && protectedXml(output.body,parsed) !== protectedXml(pkg.body,parsed))
+    const captions = new Set(parsed.filter(op => op.rule.feature === "captionParts")
+      .map(op => anchors.get(op.rule.target)!.element))
+    const indices = new Set<number>()
+    if (captions.size) descendants(pkg.body.documentElement!,"p").forEach((p,i) => {
+      if (captions.has(p)) indices.add(i)
+    })
+    if (parsed.length && protectedXml(output.body,parsed,indices) !== protectedXml(pkg.body,parsed,indices))
       throw Error("Edit changed protected content")
+    if (parsed.some(op => physical.get(op.rule.target)?.kind === "footnote") &&
+        protectedXml(output.docs.get(footnotes)!,parsed) !== protectedXml(pkg.docs.get(footnotes)!,parsed))
+      throw Error("Edit changed protected note content")
     return Uint8Array.from(output.original)
   }
 
@@ -252,7 +283,7 @@ export async function openManuscript(input: Uint8Array, confirmedHeaders: readon
 
 // Independently compare everything except supported formatting nodes. The exact
 // part comparison above also rejects changes to unrequested properties or targets.
-function protectedXml(doc: Document, operations: readonly Operation[]) {
+function protectedXml(doc: Document, operations: readonly Operation[], captions?: ReadonlySet<number>) {
   const root = doc.documentElement!.cloneNode(true) as Element
   const allowed = new Set<string>()
   const properties: Partial<Record<Rule["feature"],string[]>> = {
@@ -263,6 +294,8 @@ function protectedXml(doc: Document, operations: readonly Operation[]) {
     spaceBeforePt:["pPr/spacing","pPr/contextualSpacing"], spaceAfterPt:["pPr/spacing","pPr/contextualSpacing"],
     lineSpacing:["pPr/snapToGrid","pPr/spacing"], fontFamily:["rPr/rFonts"], fontSizePt:["rPr/sz","rPr/szCs"],
     bold:["rPr/b","rPr/bCs"], italic:["rPr/i","rPr/iCs"], underline:["rPr/u"], color:["rPr/color"],
+    captionParts:["rPr/b","rPr/bCs","rPr/i","rPr/iCs"],
+    pageNumbering:["sectPr/footerReference","sectPr/titlePg"],
     paperSize:["sectPr/pgSz"], orientation:["sectPr/pgSz"],
     marginTopMm:["sectPr/pgMar"], marginBottomMm:["sectPr/pgMar"], marginLeftMm:["sectPr/pgMar"],
     marginRightMm:["sectPr/pgMar"], gutterMm:["sectPr/pgMar"], headerDistanceMm:["sectPr/pgMar"],
@@ -282,6 +315,35 @@ function protectedXml(doc: Document, operations: readonly Operation[]) {
     if (allowed.has(parent.localName + "/" + node.localName) ||
         (wrappers.has(node.localName!) && !node.childNodes.length && !node.attributes.length))
       parent.removeChild(node)
+  }
+  // Compare split text runs by their characters and all residual properties.
+  // Never coalesce across fields, objects, links or differently styled runs.
+  if (captions?.size) {
+    for (const [i,p] of descendants(root,"p").entries()) {
+      if (!captions.has(i)) continue
+      let previous: {text:Element, signature:string} | undefined
+      for (const run of Array.from(p.childNodes)) {
+        const text = run.lastChild
+        if (run.namespaceURI !== W || run.localName !== "r" || text?.namespaceURI !== W ||
+            text.localName !== "t" || (run.firstChild !== text &&
+            (run.firstChild?.localName !== "rPr" || run.firstChild.nextSibling !== text))) {
+          previous = undefined
+          continue
+        }
+        const t = text as Element
+        const value = t.textContent!
+        t.removeAttributeNS("http://www.w3.org/XML/1998/namespace","space")
+        t.textContent = ""
+        const signature = new XMLSerializer().serializeToString(run)
+        if (previous?.signature === signature) {
+          previous.text.textContent += value
+          p.removeChild(run)
+        } else {
+          t.textContent = value
+          previous = {text:t,signature}
+        }
+      }
+    }
   }
   return new XMLSerializer().serializeToString(root)
 }

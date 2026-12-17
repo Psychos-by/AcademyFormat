@@ -5,18 +5,36 @@ import { Pool, type PoolClient, type PoolConfig } from "pg"
 import { z } from "zod"
 import { Assignment, Operation, Rule, StableId } from "@academy/core"
 
+type Report = Record<string,unknown>
+const cacheKey = z.string().min(1).max(256)
+const filename = z.string().min(1).max(255).regex(/^[^\x00-\x1f/\\]+$/)
+const request = z.strictObject({
+  notes:z.string().max(100_000), preset:z.enum(["custom","apa7","apa7-pl"]),
+  corrections:z.array(Assignment).max(20_000),
+  overrides:z.array(Rule.refine(r => r.source.kind === "override")).max(20_000),
+  confirmedHeaders:z.array(StableId).max(20_000), protectedIds:z.array(StableId).max(20_000),
+  acceptWarnings:z.boolean(), filenames:z.array(filename).max(20),
+})
+// Explicit serialization ensures array values use JSON rather than PG array syntax.
+function json(value:unknown) {
+  const serialized = JSON.stringify(value)
+  if (serialized === undefined) throw Error("Invalid JSON")
+  return serialized
+}
+
 const settings = z.strictObject({
   schemaVersion: z.literal(1),
   analysisVersion: StableId,
   rules: z.array(Rule),
   roles: z.array(Assignment),
   operations: z.array(Operation),
-  guides: z.array(z.uuid()),
+  guides: z.array(z.uuid()).max(20),
+  request: request.optional(),
 })
 export type Settings = z.infer<typeof settings>
 type Kind = "original" | "guide" | "document" | "preview"
 type Artifact = { session_id: string, id: string, sha256: string }
-type Lease = { id: string, lease: string, attempts: number, settings: Settings }
+type Lease = { sessionId:string, id: string, lease: string, attempts: number, settings: Settings }
 const hash = (bytes: Uint8Array | string) => createHash("sha256").update(bytes).digest("hex")
 const live = "NOT revoked AND expires_at > clock_timestamp()"
 
@@ -51,13 +69,15 @@ export class Store {
   }
 
   async migrate() {
-    const sql = await readFile(new URL("../migrations/001.sql", import.meta.url), "utf8")
+    const migrations = await Promise.all(["001","002"].map(version =>
+      readFile(new URL("../migrations/"+version+".sql", import.meta.url), "utf8")))
     await this.#transaction(async db => {
       await db.query("SELECT pg_advisory_xact_lock(780015)")
       await db.query("CREATE TABLE IF NOT EXISTS migrations (version int PRIMARY KEY)")
-      if (!(await db.query("SELECT 1 FROM migrations WHERE version = 1")).rowCount) {
+      for (const [i,sql] of migrations.entries()) {
+        if ((await db.query("SELECT 1 FROM migrations WHERE version=$1",[i+1])).rowCount) continue
         await db.query(sql)
-        await db.query("INSERT INTO migrations VALUES (1)")
+        await db.query("INSERT INTO migrations VALUES ($1)",[i+1])
       }
     })
   }
@@ -76,12 +96,12 @@ export class Store {
 
   // Session row lock serializes writes against purge. Failed writes are unreachable
   // and any filesystem leftovers are swept with the entire session directory.
-  async #write(db: PoolClient, owner: string, kind: Kind, bytes: Uint8Array) {
+  async #write(db: PoolClient, owner: string, kind: Kind, bytes: Uint8Array, name?:string) {
     if (!bytes.length) throw Error("Empty artifact")
     const id = randomUUID()
     const content = Buffer.from(bytes)
-    await db.query("INSERT INTO artifacts(session_id,id,kind,sha256,size_bytes) VALUES ($1,$2,$3,$4,$5)",
-      [owner, id, kind, hash(content), content.length])
+    await db.query("INSERT INTO artifacts(session_id,id,kind,sha256,size_bytes,filename) VALUES ($1,$2,$3,$4,$5,$6)",
+      [owner, id, kind, hash(content), content.length, filename.optional().parse(name)])
     await mkdir(join(this.#root, owner), { recursive: true, mode: 0o700 })
     await writeFile(join(this.#root, owner, id), content, { flag: "wx", mode: 0o600, flush: true })
     return id
@@ -93,18 +113,25 @@ export class Store {
     return bytes
   }
 
-  upload(credential: string, kind: "original" | "guide", bytes: Uint8Array) {
-    return this.#transaction(async db => this.#write(db, await this.#owner(db, credential), kind, bytes))
+  upload(credential: string, kind: "original" | "guide", bytes: Uint8Array, name?:string) {
+    return this.#transaction(async db => {
+      const owner = await this.#owner(db,credential)
+      if (kind === "guide" && (await db.query(
+        "SELECT id FROM artifacts WHERE session_id=$1 AND kind='guide' OFFSET 19 LIMIT 1",[owner]
+      )).rowCount) throw Error("Guide limit")
+      return this.#write(db,owner,kind,bytes,name)
+    })
   }
 
   enqueue(credential: string, input: Settings, parent?: string) {
     const parsed = settings.parse(input)
     return this.#transaction(async db => {
       const owner = await this.#owner(db, credential)
-      const guides = await db.query(
-        "SELECT id FROM artifacts WHERE session_id=$1 AND kind='guide' AND id=ANY($2::uuid[])",
-        [owner, parsed.guides])
-      if (guides.rowCount !== parsed.guides.length) throw Error("Unavailable")
+      const guides = await this.#guides(db,owner,parsed.guides)
+      const names = parsed.request?.filenames
+      if (names && (names.length !== guides.length || guides.some((name,i) => names[i] !== name))) {
+        throw Error("Unavailable")
+      }
       return required((await db.query<{id: string}>(`
         INSERT INTO revisions(session_id,original_id,settings,parent_id)
         SELECT session_id,id,$2,$3 FROM artifacts WHERE session_id=$1 AND kind='original'
@@ -114,19 +141,95 @@ export class Store {
     })
   }
 
+  async authorize(credential: string) {
+    required((await this.#db.query(`SELECT 1 FROM sessions WHERE credential_hash=$1 AND ${live}`,
+      [hash(credential)])).rows[0])
+  }
+
+  async #guides(db:PoolClient, owner:string, ids:string[]) {
+    const names = await db.query<{filename:string|null}>(`
+      SELECT filename FROM artifacts WHERE session_id=$1 AND kind='guide' AND id=ANY($2::uuid[])
+      ORDER BY array_position($2::uuid[],id)`, [owner, ids])
+    if (names.rowCount !== ids.length) throw Error("Unavailable")
+    return names.rows.map(row => row.filename)
+  }
+
+  async guideNames(credential: string, ids: string[]): Promise<string[]> {
+    return this.#transaction(async db => {
+      const names = await this.#guides(db,await this.#owner(db,credential),ids)
+      return names.map(name => required(name ?? undefined))
+    })
+  }
+
+  async revision(credential: string, id: string) {
+    const row = required((await this.#db.query<{
+      id:string, state:string, settings:Settings, report:Report, parent_id:string|null, attempts:number
+    }>(`SELECT r.id,state,settings,report,parent_id,attempts
+         FROM revisions r JOIN sessions s ON s.id=r.session_id
+         WHERE r.id=$1 AND credential_hash=$2 AND ${live}`,[id,hash(credential)])).rows[0])
+    row.settings = settings.parse(row.settings)
+    return row
+  }
+
+  async progress(lease:string, state:"FORMATTING"|"VALIDATING"|"RENDERING"|"NEEDS_REVIEW", report:Report) {
+    const review = state === "NEEDS_REVIEW"
+    required((await this.#db.query(`UPDATE revisions SET state=$2,report=$3::jsonb,
+        lease=CASE WHEN $4 THEN NULL ELSE lease END,
+        lease_until=CASE WHEN $4 THEN NULL ELSE lease_until END
+      FROM sessions s WHERE s.id=session_id AND ${live} AND lease=$1 AND lease_until>clock_timestamp()
+      RETURNING revisions.id`,[lease,state,json(report),review])).rows[0])
+  }
+
+  // A review is an edit to a pending decision. Its source files cannot change.
+  async resume(credential:string, id:string, input:Settings) {
+    const parsed = settings.parse(input)
+    required((await this.#db.query(`UPDATE revisions r SET state='QUEUED',settings=$3::jsonb,
+        attempts=0,report='{}'
+      FROM sessions s WHERE s.id=r.session_id AND credential_hash=$1 AND ${live}
+        AND r.id=$2 AND state='NEEDS_REVIEW' AND settings->'guides'=($3::jsonb)->'guides'
+        AND (settings#>'{request,filenames}') IS NOT DISTINCT FROM ($3::jsonb)#>'{request,filenames}'
+      RETURNING r.id`,[hash(credential),id,json(parsed)])).rows[0])
+  }
+
+  async retry(credential:string, id:string) {
+    required((await this.#db.query(`UPDATE revisions r SET state='QUEUED',report='{}'
+      FROM sessions s WHERE s.id=r.session_id AND credential_hash=$1 AND ${live}
+        AND r.id=$2 AND state='FAILED' AND attempts<3 RETURNING r.id`,[hash(credential),id])).rows[0])
+  }
+
+  async getCache(lease:string, key:string): Promise<unknown|undefined> {
+    const row = required((await this.#db.query<{payload:unknown,cache_key:string|null}>(`
+      SELECT c.payload,c.cache_key FROM revisions r JOIN sessions s ON s.id=r.session_id
+      LEFT JOIN analysis_cache c ON c.session_id=r.session_id AND c.cache_key=$2
+      WHERE lease=$1 AND lease_until>clock_timestamp() AND ${live}`, [lease,cacheKey.parse(key)])).rows[0])
+    return row.cache_key === null ? undefined : row.payload
+  }
+
+  async setCache(lease:string, key:string, value:unknown) {
+    // Take the revision lock before writing so that an old lease cannot update
+    // analysis after a retry, review handoff, deletion or publication.
+    required((await this.#db.query(`
+      INSERT INTO analysis_cache(session_id,cache_key,payload)
+      SELECT r.session_id,$2,$3::jsonb FROM revisions r JOIN sessions s ON s.id=r.session_id
+      WHERE lease=$1 AND lease_until>clock_timestamp() AND ${live} FOR UPDATE OF s,r
+      ON CONFLICT (session_id,cache_key) DO UPDATE SET payload=EXCLUDED.payload
+      RETURNING cache_key`, [lease,cacheKey.parse(key),json(value)])).rows[0])
+  }
+
   async history(credential: string) {
     return (await this.#db.query<{id:string, state:string, parent_id:string|null}>(`
       SELECT r.id,r.state,r.parent_id FROM revisions r JOIN sessions s ON s.id=r.session_id
       WHERE credential_hash=$1 AND ${live} ORDER BY r.created_at,r.id`, [hash(credential)])).rows
   }
 
-  async download(credential: string, revision: string, kind: "document" | "preview") {
+  async download(credential: string, revision: string, kind: "document" | "preview" | "originalPreview") {
     return this.#transaction(async db => {
       const owner = await this.#owner(db, credential)
       const row = required((await db.query<Artifact>(`
         SELECT a.* FROM artifacts a JOIN revisions r USING(session_id)
         WHERE r.session_id=$1 AND r.id=$2 AND r.state='READY'
-          AND a.kind=$3 AND a.id IN (r.document_id,r.preview_id)`, [owner, revision, kind])).rows[0])
+          AND a.id=CASE $3::text WHEN 'document' THEN r.document_id
+            WHEN 'preview' THEN r.preview_id WHEN 'originalPreview' THEN r.original_preview_id END`, [owner, revision, kind])).rows[0])
       return this.#read(row)
     })
   }
@@ -142,7 +245,7 @@ export class Store {
       )
       UPDATE revisions r SET state='ANALYZING', attempts=attempts+1,
         lease=gen_random_uuid(), lease_until=clock_timestamp()+interval '60 seconds'
-      FROM candidate c WHERE r.id=c.id RETURNING r.id,lease,attempts,settings`)).rows[0]
+      FROM candidate c WHERE r.id=c.id RETURNING r.session_id AS "sessionId",r.id,lease,attempts,settings`)).rows[0]
     if (row) row.settings = settings.parse(row.settings)
     return row
   }
@@ -165,25 +268,29 @@ export class Store {
       [lease])).rowCount === 1
   }
 
-  async fail(lease: string, retry: boolean) {
+  async fail(lease: string, retry: boolean, report?:Report) {
     return (await this.#db.query(`UPDATE revisions SET
       state=CASE WHEN $2 AND attempts<3 THEN 'QUEUED' ELSE 'FAILED' END,
-      lease=NULL,lease_until=NULL WHERE lease=$1 AND lease_until > clock_timestamp()`,
-      [lease, retry])).rowCount === 1
+      lease=NULL,lease_until=NULL,report=COALESCE($3::jsonb,report)
+      FROM sessions s WHERE s.id=session_id AND ${live} AND lease=$1 AND lease_until > clock_timestamp()`,
+      [lease, retry, report && json(report)])).rowCount === 1
   }
 
   // Only called by the worker after validation and rendering of the same candidate.
-  async publish(lease: string, document: Uint8Array, preview: Uint8Array) {
+  async publish(lease: string, document: Uint8Array, preview: Uint8Array,
+    extra?: {originalPreview:Uint8Array, report:Report}) {
     return this.#transaction(async db => {
       const owner = required((await db.query<{session_id:string}>(`
         SELECT session_id FROM sessions s JOIN revisions r ON r.session_id=s.id
         WHERE lease=$1 AND lease_until>clock_timestamp() AND ${live} FOR UPDATE OF s,r`, [lease])).rows[0]).session_id
       const doc = await this.#write(db, owner, "document", document)
       const pdf = await this.#write(db, owner, "preview", preview)
+      const original = extra && await this.#write(db,owner,"preview",extra.originalPreview)
       required((await db.query(`UPDATE revisions SET document_id=$2,preview_id=$3,
+        original_preview_id=$4,report=COALESCE($5::jsonb,report),
         state='READY',lease=NULL,lease_until=NULL FROM sessions s
         WHERE s.id=session_id AND lease=$1 AND lease_until>clock_timestamp() AND ${live}
-        RETURNING revisions.id`, [lease, doc, pdf])).rows[0])
+        RETURNING revisions.id`, [lease, doc, pdf, original, extra && json(extra.report)])).rows[0])
     })
   }
 

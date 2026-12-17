@@ -1,4 +1,4 @@
-import { sectionFeatures, PlanningInput, type Operation } from "./contracts.ts"
+import { captionRoles, safeTitleSetting, sectionFeatures, PlanningInput, type Operation } from "./contracts.ts"
 
 function indexUnique<T extends { id: string }>(items: T[]) {
   const index = new Map(items.map(item => [item.id, item]))
@@ -33,7 +33,7 @@ export function plan(input: unknown): Operation[] {
     const block = blocks.get(target)
     const role = assignments.get(target)?.role
     if (!block || !role) throw Error("Unknown target")
-    if (block.protected || ["unknown", "layoutTable", "titlePage"].includes(role))
+    if ((block.protected && !(role === "section" && safeTitleSetting(rule))) || ["unknown", "layoutTable", "titlePage"].includes(role))
       throw Error("Protected target")
     if (data.capabilities[feature] !== true) throw Error("Unsupported feature")
     if (block.kind === "cell") {
@@ -41,10 +41,11 @@ export function plan(input: unknown): Operation[] {
       if (!table || table.kind !== "table" || table.protected || assignments.get(table.id)?.role !== "dataTable")
         throw Error("Unconfirmed data table")
     }
+    if (feature === "captionParts" && !captionRoles.has(role)) throw Error("Expected caption")
     if (rule.feature === "headingLevel" && role !== "heading" + rule.value)
       throw Error("Heading level does not match role")
     if (sectionFeatures.has(feature)) {
-      if (role !== "section" || titleSections.has(target)) throw Error("Invalid or protected section")
+      if (role !== "section" || (titleSections.has(target) && !safeTitleSetting(rule))) throw Error("Invalid or protected section")
       if (block.landscape && rule.source.kind !== "override") throw Error("Landscape requires explicit targeting")
     } else if (feature === "tableBorders" || feature === "repeatHeader" || feature === "tableText") {
       if (role !== "dataTable") throw Error("Expected data table")

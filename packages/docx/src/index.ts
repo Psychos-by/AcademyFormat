@@ -9,5 +9,5 @@ export const docxCapabilities = Object.freeze({
   marginLeftMm:true, marginRightMm:true, gutterMm:true, headerDistanceMm:true, footerDistanceMm:true,
   bold:true, italic:true, underline:true, color:true, firstLineMm:true, leftIndentMm:true,
   rightIndentMm:true, keepTogether:true, keepWithNext:true, widowControl:true, pageBreakBefore:true,
-  headingLevel:true,
+  headingLevel:true, captionParts:true, pageNumbering:true, refreshToc:true,
 })

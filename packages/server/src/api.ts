@@ -1,0 +1,142 @@
+import Fastify, { type FastifyRequest } from "fastify"
+import { z } from "zod"
+import { Assignment, Feature, Rule, StableId } from "@academy/core"
+import { openManuscript } from "@academy/docx"
+import { extractGuides } from "@academy/instructions"
+import type { Store, Settings } from "@academy/persistence"
+
+const id = z.uuid()
+const decisions = z.strictObject({
+  corrections:Assignment.array().max(20_000),
+  overrides:z.array(z.strictObject({target:StableId,feature:Feature,value:z.unknown()})).max(20_000),
+  confirmedHeaders:StableId.array().max(20_000), protectedIds:StableId.array().max(20_000),
+  acceptWarnings:z.boolean(),
+}).partial()
+const submission = decisions.extend({
+  parent:id.optional(), guides:id.array().max(20).optional(), notes:z.string().max(100_000).optional(),
+  preset:z.enum(["custom","apa7","apa7-pl"]).optional(),
+})
+type Changes = z.infer<typeof submission>
+
+function settings(change:Changes, guides:string[], filenames:string[], prior?:Settings): Settings {
+  const base = prior?.request
+  const notes = change.notes ?? base?.notes ?? ""
+  const preset = change.preset ?? base?.preset ?? "custom"
+  const overrides = change.overrides?.map((rule,i) => Rule.parse({
+    ...rule,ruleId:"manual-"+i,source:{kind:"override",sourceId:"student"},
+  })) ?? base?.overrides ?? []
+  if (!guides.length && !notes.trim() && preset === "custom" && !overrides.length)
+    throw new BadInput("Requirements needed")
+  const corrections = change.corrections ?? base?.corrections ?? []
+  for (const keys of [overrides.map(r=>r.target+":"+r.feature),corrections.map(r=>r.id),guides]) {
+    if (new Set(keys).size !== keys.length) throw new BadInput("Duplicate input")
+  }
+  return {schemaVersion:1,analysisVersion:"analysis-v2",roles:[],rules:[],operations:[],guides,
+    request:{notes,preset,filenames,overrides,corrections,
+      confirmedHeaders:change.confirmedHeaders ?? base?.confirmedHeaders ?? [],
+      protectedIds:change.protectedIds ?? base?.protectedIds ?? [],
+      acceptWarnings:change.acceptWarnings ?? false}}
+}
+
+class BadInput extends Error {}
+function token(request:FastifyRequest) {
+  const match = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(request.headers.authorization ?? "")
+  if (!match) throw Error("Unavailable")
+  return match[1]!
+}
+const revisionId = (request:FastifyRequest) => z.object({id}).parse(request.params).id
+const MiB = 1024*1024
+
+export function createApi(store:Store, provider:"offline"|"openai" = "offline") {
+  const app = Fastify({logger:false,bodyLimit:2*MiB,requestTimeout:60_000})
+  app.addContentTypeParser("application/octet-stream",{parseAs:"buffer"},(_req,body,done)=>done(null,body))
+  app.addHook("onRequest",async (req,reply) => {
+    reply.header("Cache-Control","private, no-store").header("X-Content-Type-Options","nosniff")
+    if (req.routeOptions.url !== "/api/sessions") await store.authorize(token(req))
+  })
+  app.setErrorHandler((err,_,reply)=>{
+    if (err instanceof BadInput) return reply.code(400).send({error:err.message})
+    if (err instanceof Error && err.message === "Unavailable") return reply.code(404).send({error:"Unavailable"})
+    if (err instanceof Error && err.message === "Guide limit") return reply.code(400).send({error:"Guide limit"})
+    if (err instanceof Error && "code" in err && err.code === "23505")
+      return reply.code(409).send({error:"Already uploaded"})
+    if (err instanceof z.ZodError) return reply.code(400).send({error:"Invalid request"})
+    const status = err instanceof Error && "statusCode" in err ? err.statusCode : undefined
+    if (status === 413 || status === 415 || status === 400)
+      return reply.code(status).send({error:status === 413 ? "File too large":"Invalid request"})
+    return reply.code(500).send({error:"Request failed"})
+  })
+  app.post("/api/sessions",async (_,reply)=>reply.code(201).send({
+    token:await store.createSession(),expiresInHours:24,provider,
+  }))
+  app.delete("/api/session",async (req,reply)=>{
+    await store.revoke(token(req))
+    return reply.code(204).send()
+  })
+
+  // One binary per request keeps guide failures independent and filenames out of URLs.
+  for (const kind of ["original","guide"] as const) {
+    app.post(kind === "original" ? "/api/manuscript" : "/api/guides",
+      {bodyLimit:(kind === "original" ? 25 : 10)*MiB},async (req,reply)=>{
+        if (!Buffer.isBuffer(req.body)) throw new BadInput("Binary upload required")
+        let name:string
+        try { name = decodeURIComponent(String(req.headers["x-filename"] ?? "")) }
+        catch { throw new BadInput("Invalid filename") }
+        if (!name.trim() || name.length>255 || /[\\/\p{Cc}]/u.test(name)) throw new BadInput("Invalid filename")
+        let info:Record<string,unknown>
+        if (kind === "original") {
+          if (!/\.docx$/i.test(name)) throw new BadInput("DOCX required")
+          const doc = await openManuscript(req.body).catch(()=>{throw new BadInput("Invalid or unsupported DOCX")})
+          if (doc.blocks.length > 20_000) throw new BadInput("Manuscript too large")
+          info = {documentId:doc.documentId,warnings:doc.warnings}
+        } else {
+          const [guide] = await extractGuides([{filename:name,bytes:req.body,sourceId:"upload"}])
+          if (!guide?.ok) throw new BadInput(guide?.error ?? "Invalid guide")
+          info = {warnings:guide.warnings,blocks:guide.blocks.length}
+        }
+        const fileId = await store.upload(token(req),kind,req.body,name)
+        return reply.code(201).send({id:fileId,filename:name,...info})
+      })
+  }
+
+  app.post("/api/revisions",async (req,reply)=>{
+    const input = submission.parse(req.body)
+    const owner = token(req)
+    const parent = input.parent ? await store.revision(owner,input.parent) : undefined
+    if (parent && parent.state !== "READY") throw new BadInput("Parent must be ready")
+    const guides = input.guides ?? parent?.settings.guides ?? []
+    if (new Set(guides).size !== guides.length) throw new BadInput("Duplicate input")
+    const names = await store.guideNames(owner,guides)
+    const job = await store.enqueue(owner,settings(input,guides,names,parent?.settings),input.parent)
+    return reply.code(202).send({id:job})
+  })
+  app.get("/api/revisions",async req=>store.history(token(req)))
+  const route = "/api/revisions/:id"
+  app.get(route,async req=>store.revision(token(req),revisionId(req)))
+  app.post(route+"/review",async (req,reply)=>{
+    const owner = token(req)
+    const key = revisionId(req)
+    const previous = await store.revision(owner,key)
+    if (previous.state !== "NEEDS_REVIEW") throw new BadInput("No pending review")
+    const {guides,request} = previous.settings
+    await store.resume(owner,key,settings(decisions.parse(req.body),guides,request!.filenames,previous.settings))
+    return reply.code(202).send({id:key})
+  })
+  app.post(route+"/retry",async (req,reply)=>{
+    const key = revisionId(req)
+    await store.retry(token(req),key)
+    return reply.code(202).send({id:key})
+  })
+  for (const kind of ["document","preview","originalPreview"] as const) {
+    const suffix = {document:"download",preview:"preview",originalPreview:"original-preview"}[kind]
+    app.get(route+"/"+suffix,async (req,reply)=>{
+      const bytes = await store.download(token(req),revisionId(req),kind)
+      if (kind === "document") {
+        reply.type("application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+          .header("Content-Disposition",'attachment; filename="formatted.docx"')
+      } else reply.type("application/pdf")
+      return reply.send(bytes)
+    })
+  }
+  return app
+}

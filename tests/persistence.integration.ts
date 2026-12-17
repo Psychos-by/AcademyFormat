@@ -34,7 +34,7 @@ test("T10 and T11 storage, lease recovery and restart", async t => {
   pg("start","-o",`-k ${temp} -h '' -p 5432`)
   started = true
   await Promise.all([store.migrate(), store.migrate()])
-  assert.equal(sql("SELECT count(*) FROM migrations"),"1")
+  assert.equal(sql("SELECT count(*) FROM migrations"),"2")
   const a = await store.createSession()
   const b = await store.createSession()
   await store.upload(a,"original",original)
@@ -81,12 +81,72 @@ test("T10 and T11 storage, lease recovery and restart", async t => {
   }
   assert.equal(await store.claim(),undefined)
   assert.equal((await store.history(a))[1]!.state,"FAILED")
+  await assert.rejects(store.retry(a,(await store.history(a))[1]!.id))
   assert.deepEqual(await store.download(a,id,"document"),result)
   const file = sql("SELECT session_id||'/'||id FROM artifacts WHERE kind='document'")
   writeFileSync(join(root,file),"tampered")
   await assert.rejects(store.download(a,id,"document"),/integrity/)
   await store.revoke(a)
   await store.revoke(b)
+
+  await t.test("review, durable analysis, manual retry and atomic original preview", async () => {
+    const owner = await store.createSession()
+    const other = await store.createSession()
+    await store.authorize(owner)
+    await assert.rejects(store.authorize("invalid"))
+    await store.upload(owner,"original",original)
+    const guide1 = await store.upload(owner,"guide",Buffer.from("one"),"guide1.txt")
+    const guide2 = await store.upload(owner,"guide",Buffer.from("two"),"guide2.txt")
+    const guides = [guide2,guide1]
+    const filenames = await store.guideNames(owner,guides)
+    assert.deepEqual(filenames,["guide2.txt","guide1.txt"])
+    await assert.rejects(store.guideNames(other,guides))
+    const input:Settings = {...sample,guides,request:{
+      filenames,notes:"synthetic",preset:"custom",confirmedHeaders:[],protectedIds:[],
+      corrections:[],overrides:[],acceptWarnings:false,
+    }}
+    await assert.rejects(store.enqueue(owner,{...input,guides:[guide1,guide2]}))
+    const id = await store.enqueue(owner,input)
+    const {lease} = (await store.claim())!
+    await assert.rejects(store.revision(other,id))
+    assert.equal(await store.getCache(lease,"test"),undefined)
+    await store.setCache(lease,"test",[1,"first"])
+    await store.setCache(lease,"test",[2,"second"])
+    await store.progress(lease,"NEEDS_REVIEW",{ conflicts:["rule1","rule2"] })
+    assert.deepEqual((await store.revision(owner,id)).report,{conflicts:["rule1","rule2"]})
+    await assert.rejects(store.getCache(lease,"test"))
+    await assert.rejects(store.setCache(lease,"test","late"))
+    await assert.rejects(store.progress(lease,"FORMATTING",{}))
+    await assert.rejects(store.resume(other,id,input))
+    await assert.rejects(store.resume(owner,id,{...input,guides:[]}))
+    await store.resume(owner,id,input)
+    await assert.rejects(store.resume(owner,id,input))
+    const second = (await store.claim())!
+    assert.deepEqual(await store.getCache(second.lease,"test"),[2,"second"])
+    await store.fail(second.lease,false,{error:"FAILED"})
+    assert.deepEqual((await store.revision(owner,id)).report,{error:"FAILED"})
+    await assert.rejects(store.retry(other,id))
+    await store.retry(owner,id)
+    const third = (await store.claim())!
+    for (const stage of ["FORMATTING","VALIDATING","RENDERING"] as const) {
+      await store.progress(third.lease,stage,{stage})
+      assert.equal((await store.revision(owner,id)).state,stage)
+    }
+    await assert.rejects(store.publish(third.lease,result,preview,{originalPreview:Buffer.alloc(0),report:{}}))
+    await assert.rejects(store.download(owner,id,"preview"))
+    await store.publish(third.lease,result,preview,{originalPreview:original,report:{pages:2}})
+    assert.deepEqual((await store.revision(owner,id)).report,{pages:2})
+    assert.deepEqual(await store.download(owner,id,"preview"),preview)
+    assert.deepEqual(await store.download(owner,id,"originalPreview"),original)
+    await assert.rejects(store.download(other,id,"originalPreview"))
+    await store.upload(other,"original",original)
+    await store.enqueue(other,sample)
+    const last = (await store.claim())!
+    assert.equal(await store.getCache(last.lease,"test"),undefined)
+    await store.revoke(owner)
+    await store.revoke(other)
+    assert.equal(sql("SELECT count(*) FROM analysis_cache"),"0")
+  })
 
   await t.test("interrupted cleanup resumes without restoring access", async () => {
     const owner = await store.createSession()
@@ -115,6 +175,9 @@ test("T10 and T11 storage, lease recovery and restart", async t => {
         if (job) {
           await assert.rejects(store.publish(job.lease,result,preview))
           await assert.rejects(store.inputs(job.lease))
+          await assert.rejects(store.getCache(job.lease,"test"))
+          await assert.rejects(store.setCache(job.lease,"test",{}))
+          await assert.rejects(store.progress(job.lease,"NEEDS_REVIEW",{}))
         }
         assert.equal(await store.claim(),undefined)
         await store.cleanup()
