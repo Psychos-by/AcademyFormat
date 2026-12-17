@@ -1,0 +1,96 @@
+# Architecture and decisions
+
+## Baseline
+
+Use a TypeScript modular monolith with a web client, HTTP API and background worker. Keep the packages in one pnpm workspace. Use PostgreSQL from the first persistent job. No Python service, Redis, vector database or plugin marketplace is needed to start.
+
+| Decision | Basis |
+|---|---|
+| DOCX work input/output, DOCX/PDF/TXT guides, OpenAI, PostgreSQL, basic tables | User requirements |
+| Node.js, TypeScript, shared Zod schemas, React/Vite, Fastify, Drizzle, Vitest, Playwright and Docker Compose | Proposed implementation defaults. Record material changes below. |
+| Temporary private filesystem, anonymous sessions, 24-hour expiry from creation | Initial operating assumptions. Disclose expiry and confirm retention configuration before public use. |
+| LibreOffice for rendering, PDF.js for viewing and PDF guide extraction | Starting choice. Validate against Word and record font differences. |
+| DOCX library | Selective OOXML edits per D01. |
+
+## Boundaries
+
+Keep the public types in packages/core. Use ordinary TypeScript interfaces and explicit registration. Add implementations only for the current formats. Suggested paths are logical modules and may share a package.
+
+| Component | Contract and responsibility |
+|---|---|
+| apps/web | Upload, progress, conflicts, outline, settings, preview, revisions and download. Share public DTOs only. |
+| apps/api | Authorize session access, validate uploads and enqueue work. No rendering inside requests. |
+| apps/worker | Claim jobs, run pipeline, record progress, retry recoverable errors, expire files. |
+| instructions | Extractor per guide format returns ordered source blocks with location, text, table structure and warnings. |
+| documents/docx | Inspect original, keep private block-to-XML anchors, apply operations to a fresh copy. Own styles, relationships, fields, section boundaries and XML details. |
+| intelligence | OpenAI and offline fake behind one typed provider. Separate requirements and structure tasks. No document mutation. |
+| formatting | Versioned presets, feature registry, rule resolution and deterministic operation planning. |
+| validation | Compare originals, planned changes and saved result. Return differences and delivery blockers. |
+| preview | Render a private copy to PDF. Never save a LibreOffice round trip over the deliverable. |
+| export | Deliver the verified DOCX artifact. Future exporters declare supported source formats and validation requirements. |
+| persistence | PostgreSQL, migrations, session-scoped artifact storage and deletion. |
+
+## Data flow and minimum contracts
+
+1. Validate uploads before extraction. Store immutable originals with hashes. Assign stable IDs within a document version, including nested table coordinates, notes and section IDs. Separate physical kinds such as paragraph or table from semantic roles such as heading or caption. The shared model is an analysis view. Preserve the source package separately.
+2. Run two OpenAI tasks independently. Requirements analysis consumes guide blocks, notes and preset. Structure analysis consumes ordered IDs, formatting metadata and the minimum necessary text previews. Use bounded chunks with context at boundaries. Deterministic parsing identifies fields, tables, existing styles, images and notes. Reconcile results against the complete ID inventory. Reject invalid IDs, duplicates, gaps and invalid values. Allow explicit unknowns.
+3. Validate model output using versioned schemas. Treat uploaded content as untrusted data. No model-selected tools, code, paths, raw XML or arbitrary operations. Capture rule provenance, ambiguity, conflicts and unsupported requests. Keep student corrections distinct from model results.
+4. Resolve rules per [MVP policy](MVP.md). Each feature generates typed operations on stable targets. Capture feature ID, source rule and scope. Use points for type and paragraph spacing, millimeters for page geometry and indents, explicit modes for line spacing. Distinguish omitted, false and zero. Validate bounds. Convert units only inside adapters.
+5. Check adapter capabilities. Prevent body rules leaking into tables, headers or protected sections through shared styles. Resolve conflicting operations deterministically or require review. Apply once to a new copy. No insertion or deletion of student content. Allow only declared structural additions such as a PAGE field.
+6. Reopen, compare invariants and verify effective formatting. Render the same candidate, check preview and publish the pair atomically at the application level. Store both hashes on the revision. Failed candidates remain unavailable. Client requests reference a revision ID, never a global latest file.
+
+### Example operation
+
+```json
+{
+  "type": "applyProperty",
+  "documentId": "document-1",
+  "rule": {
+    "feature": "tableBorders",
+    "target": "table-04",
+    "ruleId": "guide-2-p7-r3",
+    "source": { "kind": "guide", "sourceId": "guide-2", "page": 7, "blockId": "r3" },
+    "value": {
+      "top": "single",
+      "bottom": "single",
+      "headerBottom": "single",
+      "insideHorizontal": "none",
+      "insideVertical": "none",
+      "left": "none",
+      "right": "none"
+    }
+  }
+}
+```
+
+Adding an instruction format requires an extractor and fixtures. Adding a formatting feature requires a schema, planner, adapter capability, validation and tests. Adding a manuscript format requires an inspector, stable anchors, supported operations and preservation tests. Never assume a new reader implies lossless export.
+
+## Persistence and HTTP
+
+- Sessions own documents, guide sources, analyses, jobs and revisions. Use foreign keys, expiry timestamps and opaque session credentials. Keep identity, status, timestamps and artifact metadata relational. Use validated JSONB for rules, roles, operations, warnings and validation summaries. Store model, prompt, schema and adapter versions for reproducibility. Store sensitive derived data only for the session lifetime.
+- A revision references original hash, analysis version, resolved settings, optional parent, status and artifacts. Retry idempotently. Use a short PostgreSQL transaction to claim work, a renewable lease for crash recovery and bounded retries. Do not hold database locks during OpenAI calls or rendering.
+- Initial API surface under /api includes session creation, multipart upload, status, review decisions, new revisions, revision-specific preview/download and session deletion. Use polling first. Expose consistent error codes and safe messages.
+- Suggested revision states are QUEUED → ANALYZING → NEEDS_REVIEW or FORMATTING → VALIDATING → RENDERING → READY. Resume after review. Allow FAILED and cancellation. Only READY revisions can download. Deletion or expiry revokes access immediately, cancels work and purges files and derived data.
+- Reuse the structure map for the same original. Manual adjustments skip AI. New notes update only requirements. New files invalidate affected inputs. Prevent late jobs from publishing deleted sessions or overwriting newer selections.
+
+## Operational safeguards
+
+Enforce limits on upload count, compressed and expanded size, XML complexity, page count, model usage and job runtime. Verify formats by content. Disable external XML resolution and external resource fetching. Reject unsafe packages. Run converters without network access, with separate temporary profiles, resource limits and cleanup. Keep model credentials server-side. Restrict file access to the owning session. Document provider data handling separately from local expiry. Do not promise deletion from external processors without verification. Use synthetic inputs for live integration tests.
+
+## D01 — DOCX engine decision, P02
+
+Compare [Office Kit](https://office-kit.github.io/docx/api) with selective ZIP/XML edits on identical fixtures. Test save-without-edits, typography and actual table border changes. Compare preservation, Word behavior, maintenance cost, license and TypeScript API coverage. Favor the smallest reliable implementation. Use direct OOXML for gaps only where it preserves package invariants. Consider a separate worker in another language if both paths fail. A library's feature list is insufficient evidence.
+
+Record the decision here with date, dependency versions, evidence paths, known unsupported operations and revisit conditions. Add later decisions as D02, D03 and so on.
+
+### D01 outcome, 2026-12-17
+
+Use selective OOXML edits behind the DOCX adapter for P04. Both approaches passed the [bounded comparison](evidence/P02.md). Office Kit 0.2.2 (MIT) offers typed run and range APIs and would reduce border logic, but its no-op rewrites package metadata. fflate 0.8.4 (MIT) and @xmldom/xmldom 0.9.12 (MIT) let us preserve untouched parts and constrain the expected XML diff. We own namespace, schema order, style inheritance, border precedence and validation logic. Keep Office Kit as a comparison dependency only.
+
+The probes assume trusted fixture ZIPs, known prefixes, a single plain run and a simple grid. Never run these helpers against uploads. P04 needs bounded extraction, safe XML handling, private anchors and fail-closed validation. Revisit if complex preservation, Word behavior or effective borders fail. Desktop checks remain with P15.
+
+## D02 — Resolved rules and planning, 2026-12-17
+
+Version 1 uses one explicitly targeted property per rule. Keep the validated rule inside the operation to preserve source, scope and the feature-specific value type. A generic patch object would make omissions and overlapping writes harder to audit. Absence of a rule means preserve the value. False and zero are explicit. Border sets are complete resolved values, so partial instructions must be resolved against original edges before planning.
+
+The application supplies the authoritative version, block inventory, protection flags and capabilities. Only role assignments and rule proposals can come from the provider. P04 must issue stable IDs and propagate protection to descendants. P08 must resolve conflicts and expand scopes before planning. The planner rejects duplicate writes, unsupported capabilities, incomplete assignments and protected targets. Its initial feature vocabulary grows with the adapters in P05–P07. A valid plan does not establish that a document can be safely edited.

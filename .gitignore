@@ -155,3 +155,19 @@ vite.config.ts.timestamp-*
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+
+# Private inputs, extracted content, local credentials and generated outputs
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+secrets/
+artifacts/
+uploads/
+private/
+*.docx
+*.docm
+*.pdf
+*.txt
+.DS_Store

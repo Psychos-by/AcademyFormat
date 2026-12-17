@@ -1,0 +1,55 @@
+import { PlanningInput, type Operation } from "./contracts.ts"
+
+function indexUnique<T extends { id: string }>(items: T[]) {
+  const index = new Map(items.map(item => [item.id, item]))
+  if (index.size !== items.length) throw Error("Duplicate block ID")
+  return index
+}
+
+// Only accepts resolved, explicitly targeted rules. Never return a partial plan.
+export function plan(input: unknown): Operation[] {
+  const data = PlanningInput.parse(input)
+  if (data.conflicts.length) throw Error("Unresolved conflicts")
+  const blocks = indexUnique(data.blocks)
+  const assignments = indexUnique(data.assignments)
+  if (blocks.size !== assignments.size) throw Error("Incomplete role inventory")
+  for (const { id, role } of data.assignments) {
+    const block = blocks.get(id)
+    if (!block) throw Error("Unknown block ID")
+    if (role === "unknown") continue
+    const expected = role === "dataTable" || role === "layoutTable" ? "table"
+      : role === "cell" || role === "figure" || role === "footnote" || role === "section"
+      ? role : "paragraph"
+    if (block.kind !== expected) throw Error("Incompatible role")
+  }
+
+  const keys = new Set<string>()
+  const ids = new Set<string>()
+  const operations: Operation[] = []
+  for (const rule of data.rules) {
+    const { target, feature, ruleId } = rule
+    const block = blocks.get(target)
+    const role = assignments.get(target)?.role
+    if (!block || !role) throw Error("Unknown target")
+    if (block.protected || ["unknown", "layoutTable", "titlePage"].includes(role))
+      throw Error("Protected target")
+    if (data.capabilities[feature] !== true) throw Error("Unsupported feature")
+    if (feature === "tableBorders" || feature === "repeatHeader") {
+      if (role !== "dataTable") throw Error("Expected data table")
+      if ((feature === "repeatHeader" || rule.value.headerBottom === "single") &&
+          !block.confirmedHeader) throw Error("Unconfirmed header")
+    } else if (block.kind !== "paragraph" && block.kind !== "cell" && block.kind !== "footnote") {
+      throw Error("Expected text target")
+    }
+    const key = target + ":" + feature
+    if (keys.has(key) || ids.has(ruleId)) throw Error("Duplicate rule or unresolved property")
+    keys.add(key)
+    ids.add(ruleId)
+    operations.push({ type: "applyProperty", documentId: data.documentId, rule })
+  }
+  return operations.sort((a,b) => {
+    const left = a.rule.target + ":" + a.rule.feature
+    const right = b.rule.target + ":" + b.rule.feature
+    return left < right ? -1 : left > right ? 1 : 0
+  })
+}
