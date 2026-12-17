@@ -88,3 +88,15 @@ test("T08 timed-out converter cannot publish or leave job files",async () => {
   assert.equal(calls,0)
   assert.deepEqual(await jobs(),before)
 })
+
+test("T02 isolated title section, body and chapter start",async () => {
+  const {layoutExample} = await import("./fixtures/layout.ts")
+  const {input,manuscript,output,ops} = await layoutExample()
+  const original = await prepareRevision(manuscript,input)
+  const formatted = await prepareRevision(manuscript,output,ops)
+  await save("layout-original",original)
+  await save("layout-formatted",formatted)
+  await writeFile(dir+"/layout-formatted.docx",formatted.document)
+  assert.equal(original.pages,2)
+  assert.equal(formatted.pages,3)
+})

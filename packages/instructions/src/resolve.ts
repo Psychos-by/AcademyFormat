@@ -53,6 +53,7 @@ export function expandRoleRules(input: unknown, blocks: unknown, assignments: un
   })
   plan(inventory) // Validate one compatible role per block before expanding scopes.
   const roles = new Map(inventory.assignments.map(a => [a.id, a.role]))
+  const titleSections = new Set(inventory.blocks.filter(b => roles.get(b.id) === "titlePage").map(b => b.sectionId))
   const rules: Rule[] = []
   const skipped: { target: string, ruleId: string, reason: "protected" | "unconfirmedHeader" }[] = []
   const unmatched: Rule[] = []
@@ -63,7 +64,7 @@ export function expandRoleRules(input: unknown, blocks: unknown, assignments: un
       if (roles.get(block.id) !== role) continue
       matched = true
       const target = block.id
-      if (block.protected || ["titlePage", "layoutTable", "unknown"].includes(role)) {
+      if (block.protected || block.landscape || titleSections.has(target) || ["titlePage", "layoutTable", "unknown"].includes(role)) {
         skipped.push({ target, ruleId: template.ruleId, reason: "protected" })
         continue
       }

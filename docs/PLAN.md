@@ -7,12 +7,12 @@ Read [agent instructions](../AGENTS.md), [scope](MVP.md), [contracts and decisio
 | Field | Current value |
 |---|---|
 | Last update | 2026-12-17 |
-| Phase | P01–P05 and P08–P11 DONE. Nine of fifteen tasks complete. No release candidate yet. |
-| Resume at | P06. Extend the writer and validator to page geometry and paragraph formatting on A. Recheck protected content and B/C previews. |
-| Next technical decision | P06. Isolate native styles from protected sections and cell paragraphs. |
-| Last verification | 2026-12-17. Clean offline frozen install, type check, 118 Vitest, 4 real preview and 8 PostgreSQL checks passed. [Preview evidence](evidence/P10.md). |
-| Blockers | None for P06. Arial substitution, synthetic chart fidelity, deployment isolation, Docker, live OpenAI, Word and Zotero remain open. |
-| Working tree | Local main. P05/P09 baseline 93842bf. P10 follows locally. Inspect Git status before resuming. |
+| Phase | P01–P06 and P08–P11 DONE. Ten of fifteen tasks complete. No release candidate yet. |
+| Resume at | P07. Start with A and C, preserving existing fields, captions, footnotes and page numbering. Add T05 checks and TOC refresh guidance. |
+| Next technical decision | P07. Identify safe caption boundaries and existing PAGE and TOC fields before modifying any footer or academic object. |
+| Last verification | 2026-12-17. Type check, 136 Vitest, 5 isolated LibreOffice and 8 PostgreSQL checks passed. [Layout evidence](evidence/P06.md). |
+| Blockers | None for P07. Arial substitution, synthetic chart fidelity, deployment isolation, live OpenAI, Word and Zotero remain open. Local work uses native tools. Reserve Docker Compose for the VPS. |
+| Working tree | P10 committed as cea068f. P06 changes are local and uncommitted. |
 
 ## How to track work
 
@@ -27,7 +27,7 @@ Use TODO, ACTIVE, BLOCKED or DONE. A TODO row is ready when all dependencies are
 | P03 | DONE | P02 | Define shared schemas for stable IDs, roles, source locations, rules, conflicts, capability flags, operations and revision states. Test invalid targets, absent/false/zero and deterministic planning in T02, T07. | packages/core/src, tests/contracts.test.ts, D02, 2026-12-17 log |
 | P04 | DONE | P03 | Build production DOCX inspector, private anchors, copy-on-write adapter and integrity validator. Verify automated T01 and corruption cases from T08 before expanding formatting. | packages/docx/src, tests/manuscript.test.ts, D05 |
 | P05 | DONE | P04 | Implement F05 first. Exercise all basic table modes, cell-level overrides, header repeat and preservation on B/C. Pass T03 and T04 XML checks. Preview checks follow in P10. | [Table evidence](evidence/P05.md), D06 |
-| P06 | TODO | P05 | Implement F01–F04 layout, typography, paragraphs, native styles and protected sections using supplied role maps. Pass T02 and rerun T03–T04. | — |
+| P06 | DONE | P05 | Implement F01–F04 layout, typography, paragraphs, native styles and protected sections using supplied role maps. Pass T02 and rerun T03–T04. | [Layout evidence](evidence/P06.md), D09 |
 | P07 | TODO | P06 | Implement F06–F08 captions, footnotes, bibliography, simple page numbering and existing TOC handling. Pass automated T05. | — |
 | P08 | DONE | P03 | Implement DOCX, text-PDF and TXT guide extractors, provenance, preset subsets F09 and rule resolution. Build D. Verify T06 including conflicts and unsupported formats. | [Preset evidence](evidence/P08.md), tests/extract.test.ts |
 | P09 | DONE | P08 | Implement OpenAI and fake adapters, independent role and requirement analysis, chunk reconciliation, corrections and caching. Pass offline T07 and verify AI reuse rules from T09. | tests/analysis.test.ts, tests/openai.test.ts, D07 |
@@ -35,7 +35,7 @@ Use TODO, ACTIVE, BLOCKED or DONE. A TODO row is ready when all dependencies are
 | P11 | DONE | P03 | Add PostgreSQL, migrations, session-scoped artifact storage, revision records, leased worker queue and cleanup. Exercise T11 and storage portion of T10. | tests/persistence.integration.ts, 2026-12-17 log |
 | P12 | TODO | P07, P09, P10, P11 | Integrate API, worker, immutable revisions, review/resume and authorized downloads. Test T08–T11 via API, including retries, invalidation and deletion races. | — |
 | P13 | TODO | P12 | Build React upload and progress flow, source/conflict review, role correction, settings, original/formatted preview, history and download. Pass T09 in browser. | — |
-| P14 | TODO | P13 | Complete Docker Compose startup, documented limits, isolation, expiry, provider disclosure and error handling. Build E, run automated T01–T11 from clean setup and link results. | — |
+| P14 | TODO | P13 | Complete Docker Compose startup for the VPS, documented limits, isolation, expiry, provider disclosure and error handling. Build E, run automated T01–T11 from clean setup and link results. | — |
 | P15 | TODO | P14 | Verify release candidate. Run live synthetic OpenAI checks, desktop Word and Zotero checks, T01–T12, and document limitations. Fill release record below. No release with unverified required cases. | — |
 
 Dependencies allow independent work on guides, rendering and persistence once their contracts exist. If a task grows, split it into numbered subtasks here, retain its parent exit criteria and document remaining work.
@@ -118,6 +118,12 @@ Append a short entry for every working session. Keep the latest actionable state
 - Added packages/preview, DOCX explicit font inspection, workspace links, tests/preview.test.ts and tests/preview.integration.ts. Reused the synthetic generator in tests/table-example.ts. Updated README, ARCHITECTURE D08 and [P10 evidence](evidence/P10.md). Early sandbox launches failed until LibreOffice had a job-local working directory, explicit data read permission and scoped local IPC.
 - In a clean copy ran `pnpm install --offline --frozen-lockfile --ignore-scripts && pnpm check && pnpm test:preview && node --test tests/persistence.integration.ts`. Strict type check, 118/118 Vitest, 4/4 real renderer and 8/8 database checks passed. Reviewed Git changes and the page images. Only synthetic material used. No live OpenAI, browser, container, Word or Zotero checks, which belong to later tasks.
 - macOS renderer only. Arial substitution detected and synthetic chart area blank. The T03/T04 preview and T08 failure subsets do not establish release acceptance. Next implement P06 on fixture A.
+
+### 2026-12-17 — P06 complete
+
+- Extended packages/core, packages/docx, packages/instructions and packages/intelligence for section-aware rules, layout, native headings, typography, paragraph settings, protection and validation. Updated tests/{analysis.test,preview.integration,layout.test,paragraph.test,section.test}.ts and tests/fixtures/layout.ts, README, ARCHITECTURE D09–D10 and [P06 evidence](evidence/P06.md).
+- Corrected the XML test for omitted attributes (DOM returns null). Ran `pnpm check` (strict type check and 136/136), `pnpm test:preview` (5/5), `node --test tests/persistence.integration.ts` (8/8), `git diff --check` and reviewed status and changes. The first page rendered identically before and after the chapter break. See evidence for comparison commands.
+- T02 and table regressions verified on synthetic fixtures. No release candidate, live provider, Word, Zotero or VPS testing. Next implement P07 and test T05, including retained TOC fields and explicit refresh guidance.
 
 ### Entry template
 

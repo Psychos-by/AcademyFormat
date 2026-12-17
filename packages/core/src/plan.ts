@@ -1,4 +1,4 @@
-import { PlanningInput, type Operation } from "./contracts.ts"
+import { sectionFeatures, PlanningInput, type Operation } from "./contracts.ts"
 
 function indexUnique<T extends { id: string }>(items: T[]) {
   const index = new Map(items.map(item => [item.id, item]))
@@ -23,6 +23,8 @@ export function plan(input: unknown): Operation[] {
     if (block.kind !== expected) throw Error("Incompatible role")
   }
 
+  const titleSections = new Set(data.blocks.filter(b => assignments.get(b.id)?.role === "titlePage")
+    .map(b => b.sectionId).filter(Boolean))
   const keys = new Set<string>()
   const ids = new Set<string>()
   const operations: Operation[] = []
@@ -39,7 +41,12 @@ export function plan(input: unknown): Operation[] {
       if (!table || table.kind !== "table" || table.protected || assignments.get(table.id)?.role !== "dataTable")
         throw Error("Unconfirmed data table")
     }
-    if (feature === "tableBorders" || feature === "repeatHeader" || feature === "tableText") {
+    if (rule.feature === "headingLevel" && role !== "heading" + rule.value)
+      throw Error("Heading level does not match role")
+    if (sectionFeatures.has(feature)) {
+      if (role !== "section" || titleSections.has(target)) throw Error("Invalid or protected section")
+      if (block.landscape && rule.source.kind !== "override") throw Error("Landscape requires explicit targeting")
+    } else if (feature === "tableBorders" || feature === "repeatHeader" || feature === "tableText") {
       if (role !== "dataTable") throw Error("Expected data table")
       if ((feature === "repeatHeader" || (rule.feature === "tableText" && rule.value.header) ||
           (rule.feature === "tableBorders" && rule.value.headerBottom !== rule.value.insideHorizontal)) &&

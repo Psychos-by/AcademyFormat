@@ -8,6 +8,8 @@ export const Block = z.strictObject({
   kind: BlockKind,
   protected: z.boolean(),
   tableId: StableId.optional(),
+  sectionId: StableId.optional(),
+  landscape: z.boolean().optional(),
   confirmedHeader: z.boolean().optional(),
 }).refine(b => b.confirmedHeader === undefined || b.kind === "table")
 
@@ -64,7 +66,24 @@ const tableText = z.strictObject({
   all: cellStyle, body: cellStyle, firstColumn: cellStyle, header: cellStyle,
 }).partial().refine(nonempty)
 
+const mm = z.number().min(0).max(500)
+const sectionProperties = [
+  property("paperSize", z.enum(["A4","A5","Letter","Legal"])),
+  property("orientation", z.enum(["portrait","landscape"])),
+  property("marginTopMm", mm), property("marginBottomMm", mm),
+  property("marginLeftMm", mm), property("marginRightMm", mm),
+  property("headerDistanceMm", mm), property("footerDistanceMm", mm), property("gutterMm", mm),
+] as const
+export const sectionFeatures = new Set<string>(sectionProperties.map(p => p.shape.feature.value))
+
 export const Rule = z.discriminatedUnion("feature", [
+  ...sectionProperties,
+  property("color", z.string().regex(/^[0-9a-fA-F]{6}$/)),
+  property("headingLevel", z.union([z.literal(1), z.literal(2), z.literal(3)])),
+  property("leftIndentMm", z.number().min(-500).max(500)),
+  property("rightIndentMm", z.number().min(-500).max(500)),
+  property("keepTogether", z.boolean()),
+  property("widowControl", z.boolean()),
   property("fontFamily", text.fontFamily),
   property("fontSizePt", text.fontSizePt),
   property("bold", z.boolean()),

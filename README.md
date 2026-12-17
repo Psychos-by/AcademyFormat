@@ -54,3 +54,9 @@ pnpm test:preview
 The default suite mocks the converter. The separate integration command launches the installed app under the project sandbox profile and writes synthetic PDFs to ignored `artifacts/preview/`. It requires a macOS terminal that allows launching sandbox-exec. Other platforms and failed sandbox launches produce an error. There is no unrestricted fallback.
 
 Use `prepareRevision(manuscript, candidate, operations)` from `@academy/preview` to validate and render one revision. Use the immutable original and an empty operation list for its original preview. `publishRevision(store, lease, manuscript, candidate, operations)` publishes the validated DOCX and PDF together. Pass missing font names to the review UI. The comparison covers explicit DOCX font names and observed PDF names, including subset prefixes. It cannot certify layout parity with Word. See [preview evidence and limits](docs/evidence/P10.md).
+
+## Layout and typography
+
+Run `pnpm exec vitest run tests/layout.test.ts tests/paragraph.test.ts tests/section.test.ts` for the focused layout checks. The native `pnpm test:preview` suite also creates `artifacts/preview/layout-formatted.docx`, `layout-original.pdf` and `layout-formatted.pdf`. These synthetic examples use supplied block roles and run without a model key. See [layout evidence](docs/evidence/P06.md).
+
+Local development and testing use native Node.js, PostgreSQL and LibreOffice. Docker Compose is reserved for the VPS deployment track.

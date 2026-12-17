@@ -16,7 +16,8 @@ const prompts = {
     "Each source block needs a proposal or warning. Never infer requirements from examples. " +
     "Emit at most one proposal per source ID, target and feature. Warn about ambiguity or " +
     "unsupported requests instead of guessing. Mark unrelated blocks irrelevant. Limit warnings to one per source ID. " +
-    "Use points for font sizes and paragraph spacing and millimeters for indentation. " +
+    "Use points for font sizes and paragraph spacing and millimeters for indentation, page margins, gutter and header/footer distances. " +
+    "Use section for page settings, six hexadecimal digits for color and negative firstLineMm for hanging indents. " +
     "For tableText use null for unspecified scopes and properties. Only propose complete border sets.",
 }
 
@@ -35,7 +36,7 @@ const table = z.strictObject({ all: cell, body: cell, header: cell, firstColumn:
 const proposals = Rule.options.map(({ shape }) => {
   const feature = shape.feature.value
   const value = feature === "tableText" ? table : feature === "lineSpacing" ? spacing :
-    feature === "fontFamily" ? z.string() : shape.value
+    feature === "fontFamily" || feature === "color" ? z.string() : feature === "headingLevel" ? z.int() : shape.value
   return z.strictObject({ feature: z.enum([feature]), id: z.string(), target: Role, value })
 })
 const wire = {
@@ -109,7 +110,7 @@ export function openAIProvider({ apiKey, model, timeoutMs = 30_000 }: {
     throw Error("Invalid OpenAI configuration")
   }
   return {
-    version: "openai-v1-" + model,
+    version: "openai-v2-" + model,
     async analyze(request) {
       const signal = AbortSignal.timeout(timeoutMs)
       try {

@@ -142,3 +142,18 @@ test("T09 header confirmation reuses structure and applies previously skipped de
   expect(provider.calls).toEqual(calls)
   expect(after.rules).toEqual([expect.objectContaining({target,feature:"tableBorders"})])
 })
+
+test("T02 section proposals retain role scope and cannot write layout onto body text",async () => {
+  const provider = new FakeProvider(req => req.task === "structure" ? {
+    assignments:req.blocks.map(b=>({id:b.id,role:b.kind==="section"?"section":"unknown"})),
+  } : {
+    proposals:[{id:req.blocks[0]!.id,target:req.blocks[0]!.text,feature:"marginTopMm",value:20}],warnings:[],
+  })
+  const {layoutFixture} = await import("./fixtures/layout.ts")
+  const m = await openManuscript(layoutFixture())
+  const session = new AnalysisSession(provider)
+  const result = await session.analyze({...m,requirements:[{...note,text:"section"}]})
+  expect(result.rules).toMatchObject([{feature:"marginTopMm",value:20,
+    target:m.blocks.find(b=>b.kind==="section"&&!b.protected)!.id}])
+  await expect(session.analyze({...m,requirements:[{...note,text:"body"}]})).rejects.toThrow()
+})

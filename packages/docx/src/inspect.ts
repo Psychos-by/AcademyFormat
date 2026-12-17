@@ -2,6 +2,9 @@ import { createHash } from "node:crypto"
 import { Block, Operation, type Rule } from "@academy/core"
 import { zipSync } from "fflate"
 import { XMLSerializer, type Document, type Element } from "@xmldom/xmldom"
+import { headingStyles } from "./headings.ts"
+import { formatParagraph } from "./paragraph.ts"
+import { formatSection } from "./section.ts"
 import { formatTable } from "./table.ts"
 import { main, readPackage, W } from "./package.ts"
 
@@ -30,6 +33,7 @@ function inventory(pkg: Awaited<ReturnType<typeof readPackage>>) {
   const details: Detail[] = []
   const documentId = hash(pkg.original)
   let tableCount = 0
+  let fieldDepth = 0
 
   function visit(el: Element, part: string, locked: boolean, parentId?: string, position?: Position) {
     const name = el.namespaceURI === W ? el.localName ?? "" : ""
@@ -62,7 +66,16 @@ function inventory(pkg: Awaited<ReturnType<typeof readPackage>>) {
         detail.images = content.filter(node => node.localName === "drawing").length
         const style = descendants(el,"pStyle")[0]?.getAttributeNS(W,"val")
         if (style) detail.style = style
-        if (position || style === "Title") block.protected = true
+        // A complex field can span several paragraphs (notably a generated TOC).
+        if (fieldDepth || position || parentId || style === "Title" || detail.fields ||
+            content.some(n => n.localName === "instrText" || n.localName === "fldChar"))
+          block.protected = true
+        for (const node of content) {
+          if (node.localName !== "fldChar") continue
+          const type = node.getAttributeNS(W,"fldCharType")
+          if (type === "begin") fieldDepth++
+          if (type === "end") fieldDepth = Math.max(0,fieldDepth-1)
+        }
       }
       if (kind === "table") {
         const first = descendants(el,"tr")[0]
@@ -82,16 +95,46 @@ function inventory(pkg: Awaited<ReturnType<typeof readPackage>>) {
     }
   }
 
-  const children = Array.from(pkg.body.getElementsByTagNameNS(W,"body")[0]!.childNodes)
-    .filter((child): child is Element => child.nodeType === 1)
-  // Freeze each page segment containing a native title until explicitly reviewed.
+  const body = pkg.body.getElementsByTagNameNS(W,"body")[0]!
+  const children = Array.from(body.childNodes).filter((child): child is Element => child.nodeType === 1)
+  // Page breaks delimit title text protection. Only real section boundaries
+  // delimit page geometry, so a shared title/body section must stay intact.
   let start = 0
+  let sectionStart = 0
+  let sharedTitle = false
+  function finishSection(section: Physical) {
+    section.protected ||= sharedTitle
+    const node = anchors.get(section.id)!.element
+    const size = descendants(node,"pgSz")[0]
+    if (size?.getAttributeNS(W,"orient") === "landscape" ||
+        Number(size?.getAttributeNS(W,"w")) > Number(size?.getAttributeNS(W,"h"))) section.landscape = true
+    for (let j = sectionStart; j < blocks.length; j++) blocks[j]!.sectionId = section.id
+    sectionStart = blocks.length
+    sharedTitle = false
+  }
   for (let i = 0; i < children.length; i++) {
-    if (i !== children.length - 1 && !descendants(children[i]!,"br").some(br => br.getAttributeNS(W,"type") === "page")) continue
+    const current = children[i]!
+    const sectionEnd = current.namespaceURI === W && (current.localName === "sectPr" ||
+      (current.localName === "p" && descendants(current,"sectPr").some(node =>
+        node.parentNode?.localName === "pPr" && node.parentNode.parentNode === current)))
+    if (!sectionEnd && i !== children.length-1 &&
+        !descendants(current,"br").some(br => br.getAttributeNS(W,"type") === "page")) continue
     const segment = children.slice(start,i+1)
     const locked = segment.some(el => descendants(el,"pStyle").some(s => s.getAttributeNS(W,"val") === "Title"))
+    sharedTitle ||= locked
     for (const el of segment) visit(el,main,locked)
+    if (sectionEnd) {
+      const section = blocks.slice(sectionStart).filter(b => b.kind === "section")
+      if (section.length !== 1) throw Error("Ambiguous section boundary")
+      finishSection(section[0]!)
+    }
     start = i+1
+  }
+  if (children.at(-1)?.localName !== "sectPr") {
+    // A missing final sectPr represents an implicit section. Materialize only
+    // on a copy when a validated operation actually targets it.
+    visit(pkg.body.createElementNS(W,(body.prefix || "w") + ":sectPr"),main,false)
+    finishSection(blocks.at(-1)!)
   }
   const notes = pkg.docs.get("word/footnotes.xml")
   if (notes) visit(notes.documentElement!, "word/footnotes.xml", false)
@@ -125,6 +168,7 @@ export async function openManuscript(input: Uint8Array, confirmedHeaders: readon
 
   function changes(operations: readonly Operation[]) {
     const groups = new Map<string,{rules:Rule[], cells:Map<string,Rule[]>}>()
+    const layout = new Map<string,Rule[]>()
     const keys = new Set<string>()
     const ids = new Set<string>()
     for (const {documentId: version, rule} of Operation.array().parse(operations)) {
@@ -134,6 +178,14 @@ export async function openManuscript(input: Uint8Array, confirmedHeaders: readon
         throw Error("Invalid operation target")
       keys.add(key)
       ids.add(rule.ruleId)
+      if (block.kind === "section" || block.kind === "paragraph") {
+        if (block.protected || anchors.get(block.id)?.part !== main ||
+            (block.landscape && rule.source.kind !== "override")) throw Error("Protected layout target")
+        const list = layout.get(block.id) ?? []
+        list.push(rule)
+        layout.set(block.id,list)
+        continue
+      }
       const tableId = block.kind === "table" ? block.id : block.tableId
       const table = tableId && physical.get(tableId)
       if (!tableId || !table || table.protected || block.protected || anchors.get(tableId)?.part !== main)
@@ -146,15 +198,27 @@ export async function openManuscript(input: Uint8Array, confirmedHeaders: readon
       } else group.rules.push(rule)
       groups.set(tableId,group)
     }
-    return groups
+    return {groups,layout}
   }
 
   async function renderParts(operations: readonly Operation[]) {
-    const edits = changes(operations)
-    if (!edits.size) return pkg.parts
+    const {groups,layout} = changes(operations)
+    if (!groups.size && !layout.size) return pkg.parts
     const copy = await readPackage(pkg.original)
     const fresh = inventory(copy)
-    for (const [id,group] of edits) {
+    const styles = headingStyles(copy)
+    for (const [id,rules] of layout) {
+      const node = fresh.anchors.get(id)!.element
+      if (node.localName === "sectPr") {
+        formatSection(node,rules)
+        if (!node.parentNode) copy.body.getElementsByTagNameNS(W,"body")[0]!.appendChild(node)
+      } else {
+        const heading = rules.find(r => r.feature === "headingLevel")
+        formatParagraph(node,rules,heading && styles.resolve(node,heading.value))
+      }
+    }
+    styles.save()
+    for (const [id,group] of groups) {
       const cells = new Map<Element,Rule[]>()
       for (const [cellId,rules] of group.cells) cells.set(fresh.anchors.get(cellId)!.element,rules)
       formatTable(fresh.anchors.get(id)!.element,physical.get(id)!.confirmedHeader === true,group.rules,cells)
@@ -172,8 +236,8 @@ export async function openManuscript(input: Uint8Array, confirmedHeaders: readon
       const part = output.parts.get(path)
       if (!part || !original.equals(part)) throw Error("Unexpected DOCX change")
     }
-    if (parsed.length && protectedXml(output.body) !== protectedXml(pkg.body))
-      throw Error("Table edit changed protected content")
+    if (parsed.length && protectedXml(output.body,parsed) !== protectedXml(pkg.body,parsed))
+      throw Error("Edit changed protected content")
     return Uint8Array.from(output.original)
   }
 
@@ -188,12 +252,30 @@ export async function openManuscript(input: Uint8Array, confirmedHeaders: readon
 
 // Independently compare everything except supported formatting nodes. The exact
 // part comparison above also rejects changes to unrequested properties or targets.
-function protectedXml(doc: Document) {
+function protectedXml(doc: Document, operations: readonly Operation[]) {
   const root = doc.documentElement!.cloneNode(true) as Element
-  const allowed = new Set(["tblPr/tblBorders","tcPr/tcBorders","trPr/tblHeader",
-    "pPr/jc","pPr/spacing","pPr/snapToGrid","pPr/contextualSpacing",
-    "rPr/rFonts","rPr/sz","rPr/szCs"])
-  const wrappers = new Set(["tblPr","tcPr","trPr","pPr","rPr"])
+  const allowed = new Set<string>()
+  const properties: Partial<Record<Rule["feature"],string[]>> = {
+    tableBorders:["tblPr/tblBorders","tcPr/tcBorders"], repeatHeader:["trPr/tblHeader"],
+    headingLevel:["pPr/pStyle","pPr/outlineLvl"], alignment:["pPr/jc"],
+    keepTogether:["pPr/keepLines"], keepWithNext:["pPr/keepNext"], widowControl:["pPr/widowControl"],
+    pageBreakBefore:["pPr/pageBreakBefore"], firstLineMm:["pPr/ind"], leftIndentMm:["pPr/ind"], rightIndentMm:["pPr/ind"],
+    spaceBeforePt:["pPr/spacing","pPr/contextualSpacing"], spaceAfterPt:["pPr/spacing","pPr/contextualSpacing"],
+    lineSpacing:["pPr/snapToGrid","pPr/spacing"], fontFamily:["rPr/rFonts"], fontSizePt:["rPr/sz","rPr/szCs"],
+    bold:["rPr/b","rPr/bCs"], italic:["rPr/i","rPr/iCs"], underline:["rPr/u"], color:["rPr/color"],
+    paperSize:["sectPr/pgSz"], orientation:["sectPr/pgSz"],
+    marginTopMm:["sectPr/pgMar"], marginBottomMm:["sectPr/pgMar"], marginLeftMm:["sectPr/pgMar"],
+    marginRightMm:["sectPr/pgMar"], gutterMm:["sectPr/pgMar"], headerDistanceMm:["sectPr/pgMar"],
+    footerDistanceMm:["sectPr/pgMar"],
+  }
+  for (const {rule} of operations) {
+    const features = rule.feature === "tableText"
+      ? Object.values(rule.value).flatMap(style => Object.keys(style ?? {})) : [rule.feature]
+    for (const feature of features) {
+      for (const path of properties[feature as Rule["feature"]] ?? []) allowed.add(path)
+    }
+  }
+  const wrappers = new Set(["tblPr","tcPr","trPr","pPr","rPr","sectPr"])
   for (const node of descendants(root,"*").reverse()) {
     const parent = node.parentNode!
     if (parent.namespaceURI !== W) continue

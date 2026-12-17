@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 import {
-  Assignment, Block, Feature, Role, Rule, SourceLocation, StableId, plan,
+  sectionFeatures, Assignment, Block, Feature, Role, Rule, SourceLocation, StableId, plan,
 } from "@academy/core"
 import { expandRoleRules, presetRules, resolveRules } from "@academy/instructions"
 import { z } from "zod"
@@ -153,7 +153,7 @@ export class AnalysisSession {
     if (overrides.some(rule => !ids.has(rule.target)) || corrections.some(role => !ids.has(role.id))) reject()
     const structure = chunks(previews)
     const { groups, sources } = requirements(input)
-    const version = ["analysis-v1", this.#provider.version]
+    const version = ["analysis-v2", this.#provider.version]
     // Header confirmations and protection choices are local, never provider inputs.
     const structureKey = hash([version, documentId, previews])
     const requirementsKey = hash([version, preset, input.requirements])
@@ -178,12 +178,14 @@ export class AnalysisSession {
         const seen = new Set<string>()
         for (const {id, target, feature, value} of response.proposals) {
           const tableProperty = ["tableBorders","tableText","repeatHeader"].includes(feature)
-          if (tableProperty !== (target === "dataTable") || ["layoutTable","figure","section"].includes(target)) reject()
+          if (tableProperty !== (target === "dataTable") || sectionFeatures.has(feature) !== (target === "section") ||
+              ["layoutTable","figure"].includes(target)) reject()
           const key = hash([id, target, feature])
           if (!ids.has(id) || seen.has(key) || target === "unknown") reject()
           seen.add(key)
           visited.add(id)
           const source = sources.get(id)!
+          if (feature === "headingLevel" && target !== "heading" + value) reject()
           result.templates.push(Rule.parse({ ruleId: hash([requirementsKey,key]), source, target, feature, value }))
         }
         for (const {id, reason} of response.warnings) {
