@@ -68,7 +68,8 @@ export function expandRoleRules(input: unknown, blocks: unknown, assignments: un
         continue
       }
       if (!block.confirmedHeader && (template.feature === "repeatHeader" ||
-          (template.feature === "tableBorders" && template.value.headerBottom === "single"))) {
+          (template.feature === "tableText" && template.value.header) ||
+          (template.feature === "tableBorders" && template.value.headerBottom !== template.value.insideHorizontal))) {
         skipped.push({ target, ruleId: template.ruleId, reason: "unconfirmedHeader" })
         continue
       }

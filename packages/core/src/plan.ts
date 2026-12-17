@@ -34,9 +34,15 @@ export function plan(input: unknown): Operation[] {
     if (block.protected || ["unknown", "layoutTable", "titlePage"].includes(role))
       throw Error("Protected target")
     if (data.capabilities[feature] !== true) throw Error("Unsupported feature")
-    if (feature === "tableBorders" || feature === "repeatHeader") {
+    if (block.kind === "cell") {
+      const table = block.tableId && blocks.get(block.tableId)
+      if (!table || table.kind !== "table" || table.protected || assignments.get(table.id)?.role !== "dataTable")
+        throw Error("Unconfirmed data table")
+    }
+    if (feature === "tableBorders" || feature === "repeatHeader" || feature === "tableText") {
       if (role !== "dataTable") throw Error("Expected data table")
-      if ((feature === "repeatHeader" || rule.value.headerBottom === "single") &&
+      if ((feature === "repeatHeader" || (rule.feature === "tableText" && rule.value.header) ||
+          (rule.feature === "tableBorders" && rule.value.headerBottom !== rule.value.insideHorizontal)) &&
           !block.confirmedHeader) throw Error("Unconfirmed header")
     } else if (block.kind !== "paragraph" && block.kind !== "cell" && block.kind !== "footnote") {
       throw Error("Expected text target")

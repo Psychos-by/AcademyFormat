@@ -22,6 +22,7 @@
     "fflate": "0.8.4",
     "pdf-lib": "1.17.1",
     "typescript": "7.0.2",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "@academy/intelligence": "workspace:*"
   }
 }

@@ -34,3 +34,9 @@ Run `pnpm exec vitest run tests/manuscript.test.ts tests/extract.test.ts tests/p
 For the separate persistence tests, put PostgreSQL's `initdb`, `pg_ctl` and `psql` on PATH (tested with 18.4) and run `node --test tests/persistence.integration.ts` as a non-root user. This creates a disposable cluster under /tmp, listens on a private Unix socket, applies the migration, tests restart and removes its temporary files. It does not use a running database or require application credentials.
 
 The DOCX reader currently accepts Transitional DOCX with UTF-8 XML, up to 25 MiB compressed, 100 MiB expanded, 2048 entries, 12 MiB per XML part, depth 128 and 300,000 elements plus attributes. It rejects encrypted packages, signed packages, macros and external relationships other than inert hyperlinks. Guide limits are 20 files, 10 MiB each, 200 PDF pages and 20,000 blocks or 1 million characters per file. TXT must be UTF-8. These checks do not replace process isolation or renderer limits.
+
+## Table and analysis examples
+
+Run `node tests/table-example.ts` to exercise the DOCX adapter with a synthetic Polish table, scripted analysis and preset. The original and result go to `artifacts/tables/`. See [table verification](docs/evidence/P05.md) for optional rendering commands.
+
+Run `pnpm exec vitest run tests/analysis.test.ts tests/openai.test.ts` for offline analysis and mocked HTTP tests. The default suite never needs an API key. Server integration must instantiate `openAIProvider({ apiKey, model })` with private configuration and create a separate `AnalysisSession` per authorized session. No live integration is required for local development.

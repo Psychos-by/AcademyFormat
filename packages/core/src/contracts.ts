@@ -7,6 +7,7 @@ export const Block = z.strictObject({
   id: StableId,
   kind: BlockKind,
   protected: z.boolean(),
+  tableId: StableId.optional(),
   confirmedHeader: z.boolean().optional(),
 }).refine(b => b.confirmedHeader === undefined || b.kind === "table")
 
@@ -45,15 +46,35 @@ function property<K extends string, V extends z.ZodType>(feature: K, value: V) {
   })
 }
 
+const lineSpacing = z.discriminatedUnion("mode", [
+  z.strictObject({mode:z.literal("multiple"), value:z.number().min(0.1).max(10)}),
+  z.strictObject({mode:z.enum(["exact","atLeast"]), value:z.number().min(1).max(1584)}),
+])
+const text = {
+  fontFamily: z.string().trim().min(1).max(128).regex(/^[^\p{Cc}<>]+$/u),
+  fontSizePt: z.number().min(1).max(400),
+  alignment: z.enum(["left","center","right","justify"]),
+  spaceBeforePt: z.number().min(0).max(1584),
+  spaceAfterPt: z.number().min(0).max(1584),
+  lineSpacing,
+}
+const nonempty = (obj: object) => Object.values(obj).some(value => value !== undefined)
+const cellStyle = z.strictObject(text).partial().refine(nonempty)
+const tableText = z.strictObject({
+  all: cellStyle, body: cellStyle, firstColumn: cellStyle, header: cellStyle,
+}).partial().refine(nonempty)
+
 export const Rule = z.discriminatedUnion("feature", [
-  property("fontFamily", z.string().trim().min(1).max(128).regex(/^[^\p{Cc}<>]+$/u)),
-  property("fontSizePt", z.number().min(1).max(400)),
+  property("fontFamily", text.fontFamily),
+  property("fontSizePt", text.fontSizePt),
   property("bold", z.boolean()),
   property("italic", z.boolean()),
   property("underline", z.boolean()),
-  property("alignment", z.enum(["left","center","right","justify"])),
-  property("spaceBeforePt", z.number().min(0).max(1584)),
-  property("spaceAfterPt", z.number().min(0).max(1584)),
+  property("alignment", text.alignment),
+  property("spaceBeforePt", text.spaceBeforePt),
+  property("spaceAfterPt", text.spaceAfterPt),
+  property("lineSpacing", lineSpacing),
+  property("tableText", tableText),
   property("keepWithNext", z.boolean()),
   property("pageBreakBefore", z.boolean()),
   property("firstLineMm", z.number().min(-500).max(500)),

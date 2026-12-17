@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto"
-import { Block, Operation } from "@academy/core"
+import { Block, Operation, type Rule } from "@academy/core"
 import { zipSync } from "fflate"
-import { XMLSerializer, type Element } from "@xmldom/xmldom"
+import { XMLSerializer, type Document, type Element } from "@xmldom/xmldom"
+import { formatTable } from "./table.ts"
 import { main, readPackage, W } from "./package.ts"
 
 type Physical = ReturnType<typeof Block.parse>
@@ -44,6 +45,7 @@ function inventory(pkg: Awaited<ReturnType<typeof readPackage>>) {
     if (kind) {
       const id = "b_" + documentId.slice(0,24) + "_" + (blocks.length + 1)
       const block: Physical = { id, kind, protected: locked }
+      if (kind === "cell" && parentId) block.tableId = parentId
       const detail: Detail = {id}
       if (parentId) detail.parentId = parentId
       if (position && kind !== "table") detail.position = {...position}
@@ -63,8 +65,11 @@ function inventory(pkg: Awaited<ReturnType<typeof readPackage>>) {
         if (position || style === "Title") block.protected = true
       }
       if (kind === "table") {
-        const header = descendants(el,"tr")[0]?.getElementsByTagNameNS(W,"tblHeader")[0]
-        block.confirmedHeader = !!header && !["0","false","off"].includes(header.getAttributeNS(W,"val") ?? "")
+        const first = descendants(el,"tr")[0]
+        const header = first?.getElementsByTagNameNS(W,"tblHeader")[0]
+        block.confirmedHeader = !!header && header.parentNode?.localName === "trPr" &&
+          header.parentNode.parentNode === first && first?.parentNode === el &&
+          ["1","true","on"].includes(header.getAttributeNS(W,"val") ?? "1")
       }
       blocks.push(block)
       details.push(detail)
@@ -99,84 +104,102 @@ export async function readGuideBlocks(input: Uint8Array) {
     ? [{text: item.text ?? "", ...item.position}] : [])
 }
 
-export async function openManuscript(input: Uint8Array) {
+export async function openManuscript(input: Uint8Array, confirmedHeaders: readonly string[] = []) {
   const pkg = await readPackage(input)
   const {documentId, blocks, details, anchors} = inventory(pkg)
   if (!blocks.some(b => b.kind === "paragraph" || b.kind === "table")) throw Error("Empty manuscript")
 
-  // The initial write capability only toggles an existing native header marker.
-  // Never rely on the caller's copies of the inventory for authorization.
-  const allowed = new Set(blocks.filter(b => b.confirmedHeader && !b.protected && anchors.get(b.id)?.part === main).map(b => b.id))
+  // Preserve a private inventory even if a caller mutates a returned block.
+  const physical = new Map(blocks.map(b => [b.id,{...b}]))
+  for (const id of confirmedHeaders) {
+    const table = physical.get(id)
+    if (!table || table.kind !== "table" || table.protected) throw Error("Invalid header confirmation")
+    table.confirmedHeader = true
+  }
+  const warnings = blocks.filter(b => b.kind === "table" && b.protected).map(b => ({
+    target:b.id, reason: descendants(anchors.get(b.id)!.element,"tbl").length ||
+      ["gridSpan","vMerge","hMerge"].some(k => descendants(anchors.get(b.id)!.element,k).length)
+      ? "merged-or-nested-grid" : anchors.get(b.id)!.element.parentNode?.localName === "tc"
+        ? "nested-table" : "protected-layout",
+  }))
+
   function changes(operations: readonly Operation[]) {
-    const edits = new Map<string,boolean>()
+    const groups = new Map<string,{rules:Rule[], cells:Map<string,Rule[]>}>()
+    const keys = new Set<string>()
+    const ids = new Set<string>()
     for (const {documentId: version, rule} of Operation.array().parse(operations)) {
-      if (version !== documentId || !anchors.has(rule.target) || edits.has(rule.target))
+      const block = physical.get(rule.target)
+      const key = rule.target + ":" + rule.feature
+      if (version !== documentId || !block || keys.has(key) || ids.has(rule.ruleId))
         throw Error("Invalid operation target")
-      if (rule.feature !== "repeatHeader" || !allowed.has(rule.target))
-        throw Error("Unsupported DOCX operation")
-      edits.set(rule.target,rule.value)
+      keys.add(key)
+      ids.add(rule.ruleId)
+      const tableId = block.kind === "table" ? block.id : block.tableId
+      const table = tableId && physical.get(tableId)
+      if (!tableId || !table || table.protected || block.protected || anchors.get(tableId)?.part !== main)
+        throw Error("Unsupported or protected table")
+      const group = groups.get(tableId) ?? {rules:[],cells:new Map<string,Rule[]>()}
+      if (block.kind === "cell") {
+        const list = group.cells.get(block.id) ?? []
+        list.push(rule)
+        group.cells.set(block.id,list)
+      } else group.rules.push(rule)
+      groups.set(tableId,group)
     }
-    return edits
+    return groups
   }
 
-  function header(table: Element) {
-    const first = descendants(table,"tr")[0]
-    const markers = descendants(table,"tblHeader")
-    const marker = markers[0]
-    const props = marker?.parentNode
-    if (!first || first.parentNode !== table || markers.length !== 1 || !marker ||
-        props?.localName !== "trPr" || props.namespaceURI !== W || props.parentNode !== first)
-      throw Error("Ambiguous header")
-    return marker
-  }
-
-  // Verify the actual saved XML by reversing only the approved attributes.
-  // Stable IDs are version-specific, so locate corresponding tables by traversal order.
-  async function validate(candidate: Uint8Array, operations: readonly Operation[] = []) {
+  async function renderParts(operations: readonly Operation[]) {
     const edits = changes(operations)
+    if (!edits.size) return pkg.parts
+    const copy = await readPackage(pkg.original)
+    const fresh = inventory(copy)
+    for (const [id,group] of edits) {
+      const cells = new Map<Element,Rule[]>()
+      for (const [cellId,rules] of group.cells) cells.set(fresh.anchors.get(cellId)!.element,rules)
+      formatTable(fresh.anchors.get(id)!.element,physical.get(id)!.confirmedHeader === true,group.rules,cells)
+    }
+    copy.parts.set(main,Buffer.from(new XMLSerializer().serializeToString(copy.body)))
+    return copy.parts
+  }
+
+  async function validate(candidate: Uint8Array, operations: readonly Operation[] = []) {
+    const parsed = Operation.array().parse(operations)
     const output = await readPackage(candidate)
-    if (output.parts.size !== pkg.parts.size) throw Error("Unexpected DOCX parts")
-    for (const [path, original] of pkg.parts) {
-      if (edits.size && path === main) continue
+    const expected = await renderParts(parsed)
+    if (output.parts.size !== expected.size) throw Error("Unexpected DOCX parts")
+    for (const [path, original] of expected) {
       const part = output.parts.get(path)
       if (!part || !original.equals(part)) throw Error("Unexpected DOCX change")
     }
-    if (edits.size) {
-      const tables = Array.from(output.body.getElementsByTagNameNS(W,"tbl"))
-      let index = 0
-      for (const [id,anchor] of anchors) {
-        if (anchor.part !== main || anchor.element.localName !== "tbl") continue
-        const current = tables[index++]
-        if (!edits.has(id)) continue
-        if (!current) throw Error("Missing table")
-        const marker = header(current)
-        if (marker.getAttributeNS(W,"val") !== (edits.get(id) ? "1" : "0"))
-          throw Error("Unexpected header setting")
-        const old = header(anchor.element).getAttributeNodeNS(W,"val")
-        if (old) marker.setAttributeNS(W,old.name,old.value)
-        else marker.removeAttributeNS(W,"val")
-      }
-      const serializer = new XMLSerializer()
-      if (serializer.serializeToString(output.body) !== serializer.serializeToString(pkg.body))
-        throw Error("Unexpected DOCX change")
-    }
+    if (parsed.length && protectedXml(output.body) !== protectedXml(pkg.body))
+      throw Error("Table edit changed protected content")
     return Uint8Array.from(output.original)
   }
 
   async function revise(operations: readonly Operation[]) {
     const parsed = Operation.array().parse(operations)
-    const edits = changes(parsed)
-    if (!edits.size) return validate(pkg.original)
-    const copy = await readPackage(pkg.original)
-    const fresh = inventory(copy)
-    for (const [id,value] of edits) {
-      const marker = header(fresh.anchors.get(id)!.element)
-      const attr = marker.getAttributeNodeNS(W,"val")
-      if (!attr && !marker.prefix) throw Error("Unsupported header namespace")
-      marker.setAttributeNS(W,attr?.name ?? marker.prefix + ":val",value ? "1" : "0")
-    }
-    copy.parts.set(main,Buffer.from(new XMLSerializer().serializeToString(copy.body)))
-    return validate(zipSync(Object.fromEntries(copy.parts)), parsed)
+    if (!parsed.length) return validate(pkg.original)
+    const parts = await renderParts(parsed)
+    return validate(zipSync(Object.fromEntries(parts)),parsed)
   }
-  return {documentId, blocks, details, validate, revise}
+  return {documentId, blocks: Array.from(physical.values(),b => ({...b})), details, warnings, validate, revise}
+}
+
+// Independently compare everything except supported formatting nodes. The exact
+// part comparison above also rejects changes to unrequested properties or targets.
+function protectedXml(doc: Document) {
+  const root = doc.documentElement!.cloneNode(true) as Element
+  const allowed = new Set(["tblPr/tblBorders","tcPr/tcBorders","trPr/tblHeader",
+    "pPr/jc","pPr/spacing","pPr/snapToGrid","pPr/contextualSpacing",
+    "rPr/rFonts","rPr/sz","rPr/szCs"])
+  const wrappers = new Set(["tblPr","tcPr","trPr","pPr","rPr"])
+  for (const node of descendants(root,"*").reverse()) {
+    const parent = node.parentNode!
+    if (parent.namespaceURI !== W) continue
+    if (allowed.has(parent.localName + "/" + node.localName) ||
+        (wrappers.has(node.localName!) && !node.childNodes.length && !node.attributes.length))
+      parent.removeChild(node)
+  }
+  return new XMLSerializer().serializeToString(root)
 }

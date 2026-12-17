@@ -1,0 +1,11 @@
+{
+  "name": "@academy/intelligence",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@academy/core": "workspace:*",
+    "@academy/instructions": "workspace:*",
+    "zod": "4.6.7"
+  }
+}

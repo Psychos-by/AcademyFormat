@@ -17,6 +17,9 @@ importers:
       '@academy/instructions':
         specifier: workspace:*
         version: link:packages/instructions
+      '@academy/intelligence':
+        specifier: workspace:*
+        version: link:packages/intelligence
       '@academy/persistence':
         specifier: workspace:*
         version: link:packages/persistence
@@ -80,6 +83,18 @@ importers:
       pdfjs-dist:
         specifier: 6.5.438
         version: 6.5.438
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+
+  packages/intelligence:
+    dependencies:
+      '@academy/core':
+        specifier: workspace:*
+        version: link:../core
+      '@academy/instructions':
+        specifier: workspace:*
+        version: link:../instructions
       zod:
         specifier: 4.6.7
         version: 4.6.7
