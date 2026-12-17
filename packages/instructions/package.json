@@ -1,0 +1,12 @@
+{
+  "name": "@academy/instructions",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@academy/core": "workspace:*",
+    "@academy/docx": "workspace:*",
+    "pdfjs-dist": "6.5.438",
+    "zod": "4.6.7"
+  }
+}

@@ -26,3 +26,11 @@ pnpm check
 The initial install needs registry access unless the store is populated. Run `pnpm typecheck` or `pnpm test` separately for strict type checks or offline Vitest tests. No credentials or database are needed. Keep local inputs and generated outputs under ignored `private/` and `artifacts/` directories.
 
 Run `node tests/probe.ts` to generate synthetic comparison documents in `artifacts/probe/`. See the [P02 comparison](docs/evidence/P02.md) for optional rendering commands. The probes only support their own generated inputs.
+
+## Adapter checks
+
+Run `pnpm exec vitest run tests/manuscript.test.ts tests/extract.test.ts tests/presets.test.ts` for DOCX integrity and guide handling. These are also part of `pnpm check`. To repeat an install from a populated store use `pnpm install --offline --frozen-lockfile --ignore-scripts`.
+
+For the separate persistence tests, put PostgreSQL's `initdb`, `pg_ctl` and `psql` on PATH (tested with 18.4) and run `node --test tests/persistence.integration.ts` as a non-root user. This creates a disposable cluster under /tmp, listens on a private Unix socket, applies the migration, tests restart and removes its temporary files. It does not use a running database or require application credentials.
+
+The DOCX reader currently accepts Transitional DOCX with UTF-8 XML, up to 25 MiB compressed, 100 MiB expanded, 2048 entries, 12 MiB per XML part, depth 128 and 300,000 elements plus attributes. It rejects encrypted packages, signed packages, macros and external relationships other than inert hyperlinks. Guide limits are 20 files, 10 MiB each, 200 PDF pages and 20,000 blocks or 1 million characters per file. TXT must be UTF-8. These checks do not replace process isolation or renderer limits.

@@ -7,12 +7,12 @@ Read [agent instructions](../AGENTS.md), [scope](MVP.md), [contracts and decisio
 | Field | Current value |
 |---|---|
 | Last update | 2026-12-17 |
-| Phase | P01–P03 DONE. No release candidate yet. |
-| Resume at | P04. Inspect synthetic A–C from immutable inputs and map stable public IDs to private DOCX anchors. P08 and P11 are also ready. |
-| Next technical decision | P04. Choose and test bounded ZIP extraction and XML parsing before handling uploads. Keep the P02 probes fixture-only. |
-| Last verification | 2026-12-17. Frozen offline install in a clean copy, strict type check and 42 tests passed. See [DOCX evidence](evidence/P02.md). |
-| Blockers | None for P04. Font cache warnings, renderer isolation, Docker, live OpenAI, Word and Zotero remain later checks. |
-| Working tree | Local main tracks origin/main at b955b75. Documentation and implementation changes are local and uncommitted. |
+| Phase | P01–P04, P08 and P11 DONE. No release candidate yet. |
+| Resume at | P05. Implement grid, no-border and minimal rules with cell overrides on B, protecting C. P09 can proceed independently. |
+| Next technical decision | P05. Resolve effective borders across styles, table and cell edges. Extend the independent validator before enabling each operation. |
+| Last verification | 2026-12-17. Clean frozen offline install, strict type check, 66 Vitest tests and 8 PostgreSQL integration checks passed. |
+| Blockers | None for P05 or offline P09. Parser isolation, renderer fonts, Docker, live OpenAI, Word and Zotero remain later checks. |
+| Working tree | Local main tracks origin/main. P01–P03 committed as 50a19b2. P04, P08 and P11 changes are local and uncommitted. |
 
 ## How to track work
 
@@ -25,14 +25,14 @@ Use TODO, ACTIVE, BLOCKED or DONE. A TODO row is ready when all dependencies are
 | P01 | DONE | — | Bootstrap pnpm TypeScript workspace, minimal core and DOCX modules, offline Vitest, type checks, local artifact and secret ignores. Pin tool versions and document verified setup/test commands. | packages/, tests/workspace.test.ts, README.md, 2026-12-17 log |
 | P02 | DONE | P01 | Build synthetic A–C fixtures. Compare library and selective OOXML edits on no-op, paragraph font and visible grid-to-minimal changes. Record automated T01, T03, T04 subset and D01 decision with reproducible commands. Track desktop verification separately in P15. | [Comparison](evidence/P02.md), D01 |
 | P03 | DONE | P02 | Define shared schemas for stable IDs, roles, source locations, rules, conflicts, capability flags, operations and revision states. Test invalid targets, absent/false/zero and deterministic planning in T02, T07. | packages/core/src, tests/contracts.test.ts, D02, 2026-12-17 log |
-| P04 | TODO | P03 | Build production DOCX inspector, private anchors, copy-on-write adapter and integrity validator. Verify automated T01 and corruption cases from T08 before expanding formatting. | — |
+| P04 | DONE | P03 | Build production DOCX inspector, private anchors, copy-on-write adapter and integrity validator. Verify automated T01 and corruption cases from T08 before expanding formatting. | packages/docx/src, tests/manuscript.test.ts, D05 |
 | P05 | TODO | P04 | Implement F05 first. Exercise all basic table modes, cell-level overrides, header repeat and preservation on B/C. Pass T03 and T04 XML checks. Preview checks follow in P10. | — |
 | P06 | TODO | P05 | Implement F01–F04 layout, typography, paragraphs, native styles and protected sections using supplied role maps. Pass T02 and rerun T03–T04. | — |
 | P07 | TODO | P06 | Implement F06–F08 captions, footnotes, bibliography, simple page numbering and existing TOC handling. Pass automated T05. | — |
-| P08 | TODO | P03 | Implement DOCX, text-PDF and TXT guide extractors, provenance, preset subsets F09 and rule resolution. Build D. Verify T06 including conflicts and unsupported formats. | — |
+| P08 | DONE | P03 | Implement DOCX, text-PDF and TXT guide extractors, provenance, preset subsets F09 and rule resolution. Build D. Verify T06 including conflicts and unsupported formats. | [Preset evidence](evidence/P08.md), tests/extract.test.ts |
 | P09 | TODO | P08 | Implement OpenAI and fake adapters, independent role and requirement analysis, chunk reconciliation, corrections and caching. Pass offline T07 and verify AI reuse rules from T09. | — |
 | P10 | TODO | P05 | Add isolated LibreOffice renderer and internal PDF artifacts. Render candidate copies, check fonts and visual T03–T04, test T08 failure paths. Document reproducible renderer setup. | — |
-| P11 | TODO | P03 | Add PostgreSQL, migrations, session-scoped artifact storage, revision records, leased worker queue and cleanup. Exercise T11 and storage portion of T10. | — |
+| P11 | DONE | P03 | Add PostgreSQL, migrations, session-scoped artifact storage, revision records, leased worker queue and cleanup. Exercise T11 and storage portion of T10. | tests/persistence.integration.ts, 2026-12-17 log |
 | P12 | TODO | P07, P09, P10, P11 | Integrate API, worker, immutable revisions, review/resume and authorized downloads. Test T08–T11 via API, including retries, invalidation and deletion races. | — |
 | P13 | TODO | P12 | Build React upload and progress flow, source/conflict review, role correction, settings, original/formatted preview, history and download. Pass T09 in browser. | — |
 | P14 | TODO | P13 | Complete Docker Compose startup, documented limits, isolation, expiry, provider disclosure and error handling. Build E, run automated T01–T11 from clean setup and link results. | — |
@@ -86,6 +86,18 @@ Append a short entry for every working session. Keep the latest actionable state
 - Added packages/core/src/{contracts,plan}.ts, exports, Zod 4.6.7 pin, lockfile, tests/contracts.test.ts, README probe command and ARCHITECTURE.md D02. Added a test for the documented operation. Corrected the parameterized test types after the first type check rejected the heterogeneous cases.
 - Ran `pnpm install --frozen-lockfile --ignore-scripts` and `pnpm check`. Repeated in a fresh copy without node_modules using `pnpm install --offline --frozen-lockfile --ignore-scripts && pnpm check`. All 44 packages reused, strict type check and 42/42 tests passed on both runs. Reviewed `git diff --check` and `git status --short --untracked-files=all`. No generated documents in the change set.
 - T02 and T07 contract subsets only. Full T01–T12 await application and release candidate. No production upload support yet. Next build the bounded P04 inspector on A–C.
+
+### 2026-12-17 — Baseline committed, P08 and P11 complete
+
+- Rechecked P01–P03 with `pnpm check` (42 tests), reviewed staged changes with `git diff --cached --check` and committed 50a19b2 locally.
+- Added packages/instructions, tests/fixtures/guides.ts, tests/{extract,presets}.test.ts and docs/evidence/P08.md. `pnpm exec vitest run tests/presets.test.ts tests/extract.test.ts` passed 12/12 for T06 extraction and resolution, including scanned and partial PDFs, per-file failures, source locations and conflict review. No browser or live AI yet.
+- Added packages/persistence with migration and store. `node --test tests/persistence.integration.ts` passed 8/8 on isolated PostgreSQL 18.4 including empty migration, lease expiry, one publication, database restart, cross-session denial, revocation, expired sessions and interrupted cleanup. T10/T11 storage scope only. P12 must run cleanup and connect validation to publishing. Next finish P04 corruption tests.
+
+### 2026-12-17 — P04 complete and combined verification
+
+- Added packages/docx/src/{package,inspect}.ts, exports, workspace manifests, pnpm-lock.yaml, README setup, architecture D03–D05 and tests/manuscript.test.ts. Verified A–C byte-identical no-op copies, stable IDs, private anchors, nested and title protection, an existing table header toggle and independent rejection of paragraph, field, image, cell, relationship, media and footer changes. T01/T08 automated scope only. T10 also covers malformed and oversized inputs.
+- Ran `pnpm check` locally. In a clean temporary copy without node_modules ran `pnpm install --offline --frozen-lockfile --ignore-scripts && pnpm check && node --test tests/persistence.integration.ts`. All 72 dependencies reused, strict type check passed, 66/66 Vitest and 8/8 integration checks passed. Reviewed `git diff --check` and `git status --short --untracked-files=all`.
+- Full release cases remain NOT RUN. No API, browser, renderer isolation, live provider or desktop verification in this increment. Next implement P05 on fixture B and test preservation on C.
 
 ### Entry template
 

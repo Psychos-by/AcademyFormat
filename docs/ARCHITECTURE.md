@@ -94,3 +94,17 @@ The probes assume trusted fixture ZIPs, known prefixes, a single plain run and a
 Version 1 uses one explicitly targeted property per rule. Keep the validated rule inside the operation to preserve source, scope and the feature-specific value type. A generic patch object would make omissions and overlapping writes harder to audit. Absence of a rule means preserve the value. False and zero are explicit. Border sets are complete resolved values, so partial instructions must be resolved against original edges before planning.
 
 The application supplies the authoritative version, block inventory, protection flags and capabilities. Only role assignments and rule proposals can come from the provider. P04 must issue stable IDs and propagate protection to descendants. P08 must resolve conflicts and expand scopes before planning. The planner rejects duplicate writes, unsupported capabilities, incomplete assignments and protected targets. Its initial feature vocabulary grows with the adapters in P05–P07. A valid plan does not establish that a document can be safely edited.
+
+## D03 — Guide extraction and resolution, 2026-12-17
+
+Use a shared bounded DOCX reader, strict UTF-8 text and PDF.js page extraction. Keep the filename on the source record and location on each block. Pages with no usable letters or digits are flagged, including blank pages. The [v1 presets](evidence/P08.md) cover heading levels 1–3 and simple tables. Guides and unconfirmed notes have equal priority above presets. Only explicit overrides outrank them. Retain all competing, duplicate and superseded sources for review. P09 must assign source kinds on the server.
+
+## D04 — Durable sessions, 2026-12-17
+
+Use parameterized pg queries and transactional SQL migrations for the store instead of the proposed ORM. A revision doubles as the durable queue entry, keeping claims and publication in one row. Workers use SKIP LOCKED, renewable 60-second lease tokens and at most three attempts. Only a live lease can publish a document and preview together. Store SHA-256 hashes of opaque credentials and artifacts. Session access expires 24 hours after creation. Revoke before purging the private directory and cascaded records. Retry interrupted purges via cleanup. Unreferenced files left by rolled-back writes remain inaccessible until cleanup. P12 owns scheduling, operation validation and renderer integration.
+
+## D05 — DOCX package boundary, 2026-12-17
+
+Use yauzl lazy sequential reads with declared and observed size limits and CRC checks. Preflight UTF-8 XML with saxes before building namespace-aware DOMs. The unrestricted P02 unzip helper stays test-only. Resolve internal relationships against package parts without network access. The current reader expects Transitional WordprocessingML in word/document.xml. See README for limits.
+
+A SHA-256 digest identifies the original. Physical block IDs use a digest prefix and traversal ordinal within this version. Map DOM anchors privately and keep paragraph text, style, note, field and position metadata separate from planning blocks. Protect native Title page segments, merged and nested grids and paragraph descendants of cells. Unstyled title pages still require role review. The only initial write changes repeat on an existing single native header. Reopen the output, check the requested value, reverse that attribute on the validation copy, then compare the serialized DOM and all other decompressed parts. No-op requires identical part bytes. New operations need explicit validation before enabling them.

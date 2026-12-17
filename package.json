@@ -14,10 +14,13 @@
   "devDependencies": {
     "@academy/core": "workspace:*",
     "@academy/docx": "workspace:*",
+    "@academy/instructions": "workspace:*",
+    "@academy/persistence": "workspace:*",
     "@office-kit/docx": "0.2.2",
     "@types/node": "25.9.13",
     "@xmldom/xmldom": "0.9.12",
     "fflate": "0.8.4",
+    "pdf-lib": "1.17.1",
     "typescript": "7.0.2",
     "vitest": "5.1.2"
   }
