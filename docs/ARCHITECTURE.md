@@ -18,7 +18,7 @@ Keep the public types in packages/core. Use ordinary TypeScript interfaces and e
 
 | Component | Contract and responsibility |
 |---|---|
-| apps/web | Upload, progress, conflicts, outline, settings, preview, revisions and download. Share public DTOs only. |
+| apps/web | Upload, progress, read-only summary, preview, natural-language adjustments, change count, confirmed Undo and download. Share public DTOs only. |
 | apps/api | Authorize session access, validate uploads and enqueue work. No rendering inside requests. |
 | apps/worker | Claim jobs, run pipeline, record progress, retry recoverable errors, expire files. |
 | instructions | Extractor per guide format returns ordered source blocks with location, text, table structure and warnings. |
@@ -36,7 +36,7 @@ Keep the public types in packages/core. Use ordinary TypeScript interfaces and e
 2. Run two OpenAI tasks independently. Requirements analysis consumes guide blocks, notes and preset. Structure analysis consumes ordered IDs, formatting metadata and the minimum necessary text previews. Use bounded chunks with context at boundaries. Deterministic parsing identifies fields, tables, existing styles, images and notes. Reconcile results against the complete ID inventory. Reject invalid IDs, duplicates, gaps and invalid values. Allow explicit unknowns.
 3. Validate model output using versioned schemas. Treat uploaded content as untrusted data. No model-selected tools, code, paths, raw XML or arbitrary operations. Capture rule provenance, ambiguity, conflicts and unsupported requests. Keep student corrections distinct from model results.
 4. Resolve rules per [MVP policy](MVP.md). Each feature generates typed operations on stable targets. Capture feature ID, source rule and scope. Use points for type and paragraph spacing, millimeters for page geometry and indents, explicit modes for line spacing. Distinguish omitted, false and zero. Validate bounds. Convert units only inside adapters.
-5. Check adapter capabilities. Prevent body rules leaking into tables, headers or protected sections through shared styles. Resolve conflicting operations deterministically or require review. Apply once to a new copy. No insertion or deletion of student content. Allow only declared structural additions such as a PAGE field.
+5. Check adapter capabilities. Prevent body rules leaking into tables, headers or protected sections through shared styles. Skip unsafe changes with a warning. Apply once to a new copy. No insertion or deletion of student content. Allow only declared structural additions such as a PAGE field.
 6. Reopen, compare invariants and verify effective formatting. Render the same candidate, check preview and publish the pair atomically at the application level. Store both hashes on the revision. Failed candidates remain unavailable. Client requests reference a revision ID, never a global latest file.
 
 ### Example operation
@@ -69,9 +69,9 @@ Adding an instruction format requires an extractor and fixtures. Adding a format
 
 - Sessions own documents, guide sources, analyses, jobs and revisions. Use foreign keys, expiry timestamps and opaque session credentials. Keep identity, status, timestamps and artifact metadata relational. Use validated JSONB for rules, roles, operations, warnings and validation summaries. Store model, prompt, schema and adapter versions for reproducibility. Store sensitive derived data only for the session lifetime.
 - A revision references original hash, analysis version, resolved settings, optional parent, status and artifacts. Retry idempotently. Use a short PostgreSQL transaction to claim work, a renewable lease for crash recovery and bounded retries. Do not hold database locks during OpenAI calls or rendering.
-- Initial API surface under /api includes session creation, one binary upload per request, status, review decisions, new revisions, revision-specific preview/download and session deletion. Use polling first. Expose consistent error codes and safe messages.
-- Suggested revision states are QUEUED → ANALYZING → NEEDS_REVIEW or FORMATTING → VALIDATING → RENDERING → READY. Resume after review. Allow FAILED and cancellation. Only READY revisions can download. Deletion or expiry revokes access immediately, cancels work and purges files and derived data.
-- Reuse the structure map for the same original. Manual adjustments skip AI. New notes update only requirements. New files invalidate affected inputs. Prevent late jobs from publishing deleted sessions or overwriting newer selections.
+- Target API under /api includes session creation, one binary upload per request, status, natural-language requests, confirmed Undo, current preview/download and session deletion. Use polling first. Expose consistent error codes and safe messages.
+- Target states are QUEUED → ANALYZING → FORMATTING → VALIDATING → RENDERING → READY. Allow FAILED and cancellation. Only the current READY result can download. Deletion or expiry revokes access immediately, cancels work and purges files and derived data.
+- Reuse the structure map for the same original. Analyze follow-ups against active requirements. Prevent late jobs from publishing deleted sessions or overwriting newer selections.
 
 ## Operational safeguards
 
@@ -146,3 +146,9 @@ Use separate caption roles with a generic fallback. Split only unambiguous numbe
 Keep the Fastify API and worker in separate modules under packages/server with one local launcher. Use a single bounded binary request per file in place of multipart batches so each file can fail or retry independently. A bearer token owns one immutable manuscript and up to 20 guides. The API derives source names, rule provenance and job identity. A review resumes a pending job. Changing a successful result creates a child from original bytes. A revision ID selects every status, preview and download.
 
 Use a short-lived AnalysisSession per job. Cache validated responses in PostgreSQL under the owning session with separate versioned keys for structure and requirements. A restart retains validated work, and deletion cascades through reports and cache entries. The report stores assignments, resolved rules, applied operations, warnings, version identifiers and artifact hashes. A lease gates all writes including publication of the original preview, result preview and editable file in one transaction. In-flight conversions may finish after revocation but their results cannot publish. Reclaim expired leases and allow explicit retry up to three attempts. Sweep expired sessions on startup and between jobs at one-minute intervals. Authorization checks expiry independently of cleanup.
+
+## D12 — Automatic decisions and Undo, 2026-12-17
+
+P13 supersedes the interactive review and history flow in D03 and D11. P12 remains the implementation baseline. Resolve initial conflicts across chunks using AI choices constrained to validated candidate rule IDs. Check scope, capabilities and provenance before planning. Preserve uncertain targets with a warning. For later requests, merge validated changes into the active requirements by target and property, preserving unrelated values within compound settings. Rebuild from the immutable original.
+
+Persist a session pointer to the current validated result and a separate cumulative change count. Advance the pointer and count atomically on successful follow-up publication. Deduplicate retries. Undo checks the expected current ID and moves to its parent, restoring the matching rules, preview and download without calling AI or changing the counter. Exclude discarded results from future context and access. Keep parent links internal. Never infer usage from revision depth.

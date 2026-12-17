@@ -7,12 +7,12 @@ Read [agent instructions](../AGENTS.md), [scope](MVP.md), [contracts and decisio
 | Field | Current value |
 |---|---|
 | Last update | 2026-12-17 |
-| Phase | P01–P12 DONE. Twelve of fifteen tasks complete. No release candidate yet. |
-| Resume at | P13. Build the React upload and progress view against the [native API](evidence/P12.md). |
-| Next technical decision | P13. Choose how to preserve the selected revision across review, preview switching and history navigation. Keep tokens out of URLs. |
-| Last verification | 2026-12-17. Clean offline install, strict type check, 145 Vitest, 1 HTTP scenario, 5 LibreOffice and 9 PostgreSQL checks passed. [Evidence](evidence/P12.md). |
+| Phase | P01–P12 delivered under the prior workflow. P13 includes the revised backend behavior and React client. |
+| Resume at | P13a. Add failing tests for automatic initial resolution and scoped follow-up precedence. |
+| Next technical decision | Implement D12 across analysis, persistence and server. Keep the change counter independent of Undo. |
+| Last verification | P12 [baseline](evidence/P12.md). Updated T06, T07, T09 and T11 await implementation and verification. |
 | Blockers | None for P13. Arial substitution, synthetic chart fidelity, deployment isolation, live OpenAI, Word and Zotero remain open. Local work uses native tools. Reserve Docker Compose for the VPS. |
-| Working tree | P06 committed locally as 76649ff. P07 and P12 verified together in this change. |
+| Working tree | P07 and P12 committed as d48c7e5. Updated specification and acceptance cases pending implementation. |
 
 ## How to track work
 
@@ -34,7 +34,9 @@ Use TODO, ACTIVE, BLOCKED or DONE. A TODO row is ready when all dependencies are
 | P10 | DONE | P05 | Add isolated LibreOffice renderer and internal PDF artifacts. Render candidate copies, check fonts and visual T03–T04, test T08 failure paths. Document reproducible renderer setup. | [Preview evidence](evidence/P10.md), D08 |
 | P11 | DONE | P03 | Add PostgreSQL, migrations, session-scoped artifact storage, revision records, leased worker queue and cleanup. Exercise T11 and storage portion of T10. | tests/persistence.integration.ts, 2026-12-17 log |
 | P12 | DONE | P07, P09, P10, P11 | Integrate API, worker, immutable revisions, review/resume and authorized downloads. Test T08–T11 via API, including retries, invalidation and deletion races. | [API evidence](evidence/P12.md), D11 |
-| P13 | TODO | P12 | Build React upload and progress flow, source/conflict review, role correction, settings, original/formatted preview, history and download. Pass T09 in browser. | — |
+| P13 | TODO | P12 | Deliver P13a and P13b. Pass revised T06, T07, T09 and T11 locally. | — |
+| P13a | TODO | P12 | Implement AI conflict resolution, scoped precedence, active result, confirmed Undo and persistent cumulative change count. Test API and recovery. | — |
+| P13b | TODO | P13a | Build React upload, progress, read-only summary, original/formatted preview, text requests, count, Undo confirmation and download. Verify T09 in browser. | — |
 | P14 | TODO | P13 | Complete Docker Compose startup for the VPS, documented limits, isolation, expiry, provider disclosure and error handling. Build E, run automated T01–T11 from clean setup and link results. | — |
 | P15 | TODO | P14 | Verify release candidate. Run live synthetic OpenAI checks, desktop Word and Zotero checks, T01–T12, and document limitations. Fill release record below. No release with unverified required cases. | — |
 
@@ -141,3 +143,7 @@ Append a short entry for every working session. Keep the latest actionable state
 - Added packages/server, packages/persistence/migrations/002.sql and tests/api.integration.ts. Updated persistence and its integration suite, package.json, pnpm-lock.yaml, README, architecture D11 and [P12 evidence](evidence/P12.md).
 - Clean temporary copy passed `pnpm install --offline --frozen-lockfile --ignore-scripts`, `pnpm check` (145/145), `pnpm test:api` (1/1), `pnpm test:preview` (5/5), and `node --test tests/persistence.integration.ts` (9/9). Native HTTP tested T08, API portions of T09, T10 and T11 with synthetic data. Arial substitution remains. Browser work awaits P13, deployment P14 and live provider and desktop interoperability P15.
 - Next build the React upload and progress view, then verify the complete T09 browser journey.
+
+### 2026-12-17 — P13 workflow revision
+
+- Updated docs/{MVP,ARCHITECTURE,ACCEPTANCE,PLAN}.md for automatic resolution, natural-language changes and confirmed Undo. T06, T07, T09 and T11 reopened. Documentation only. Checked document consistency and whitespace with `git diff --check`. Runtime checks deferred because P12 still uses manual review and history. Next implement P13a with offline conflict and precedence tests.

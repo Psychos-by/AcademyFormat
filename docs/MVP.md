@@ -9,23 +9,26 @@ A student supplies one existing DOCX and formatting requirements. The service re
 | Manuscript | Exactly one readable, unencrypted DOCX. Reject other formats, invalid packages and macro-enabled files. |
 | Instructions | Zero or more DOCX, text-based PDF or TXT files, optionally combined with notes and a preset. No RTF or OCR. Preserve filename and source location for extracted rules. |
 | Notes | Free text, including Polish and English. Treat instructions as formatting preferences only. |
-| Presets | Custom, APA 7 and Polish APA 7 layout subsets. Document supported rules and sources. |
+| Presets | Support APA 7 and Polish APA 7 layout subsets when requested in text or guides. Document supported rules and sources. |
 | Preview | Page-by-page browser preview of the selected revision, zoom, navigation and original/formatted switch. PDF is an internal rendering format. |
 | Download | Only the validated DOCX corresponding to the selected preview. Student can delete the session. |
 
 ## Student journey
 
-1. Upload a manuscript and provide at least one source of requirements. If all are absent, prompt for a guide, note or preset. Explain AI use, temporary storage and deletion before upload.
+1. Upload a manuscript and provide guides or describe requirements in plain language. Explain AI use, temporary storage and deletion before upload.
 2. Inspect files. Explain invalid or empty inputs per file. Reject scanned-only PDFs. Identify pages with apparent content but no usable text and warn about partial extraction. Never silently discard a guide.
 3. Analyze requirements and document structure independently. Show progress and recoverable errors. Classify logical blocks without physically splitting the document.
-4. Present effective settings, conflicting instructions, uncertain sections and unsupported requirements. Show sources, including PDF page or DOCX/TXT block where available. Let the student resolve conflicts, correct roles and protect sections. No conflict means formatting can proceed directly.
+4. AI resolves initial requirements together before formatting. Show a read-only summary of decisions, sources and limitations. No manual formatting controls, role corrections, preset selectors, conflict prompts or warning approvals.
 5. Apply supported changes to a copy, verify integrity, render and display the result. Show what changed and what could not be verified. Block release on unexplained content differences, unreadable output or failed rendering.
-6. Accept follow-up instructions or manual setting changes, regenerate from the original and retain previous successful revisions. A failed adjustment must leave the previous result accessible.
-7. Download the selected revision or delete the session. Explain that local fonts and Word pagination can differ from the preview.
+6. Accept changes in natural language only. Regenerate from the immutable original using the updated requirements. Keep the current result available if an adjustment fails.
+7. Offer Undo instead of history. Confirm with “Undo the latest change? All changes from your last request will be lost. Your change count will stay the same.” Cancel keeps the current result. Undo restores the previous successful result and its requirements. There is no redo. Disable Undo at the initial result.
+8. Download the current validated result or delete the session. Explain that local fonts and Word pagination can differ from the preview.
 
 ## Requirements policy
 
-Explicit student overrides take priority over guide rules, followed by selected preset defaults. Show overridden rules. Ask for a choice when guides disagree or an override is ambiguous. Missing properties keep their original values. Never infer a mandatory requirement from an example without labeling the assumption. Protect the title page by default. If a global change would affect a protected area, isolate the change or report it as unsupported.
+AI reconciles initial guides, notes and requested presets together. Prefer explicit instructions over examples and preset defaults. Explain conflict decisions with sources. When a safe choice is unavailable, preserve the affected content and report the limitation. Protect the title page by default.
+
+Each later request overrides earlier requirements only where the same targets and properties overlap. Preserve unrelated requirements. Count each successful follow-up request once, even if it changes several properties. The initial result starts at zero. Failed requests, retries of the same completed request and Undo never change the count.
 
 ## Required formatting capabilities
 
@@ -34,7 +37,7 @@ Explicit student overrides take priority over guide rules, followed by selected 
 | F01 | Page | Paper size, margins, orientation, gutter, header/footer distances. Preserve existing landscape exceptions unless explicitly targeted. |
 | F02 | Characters | Font family, size, color, bold, italic and underline by role. Preserve inline emphasis, links, superscripts and subscripts unless specifically targeted. Handle direct formatting overriding styles. |
 | F03 | Paragraphs | Alignment, first-line/hanging and side indents, line spacing, space before/after, widow/orphan, keep together, keep with next and page break before. |
-| F04 | Structure | Detect title page, abstract, keywords, contents, introduction, headings 1–3, body, quotes, lists, captions, bibliography, conclusions and appendices. Use native heading styles, optional new chapter pages and preserve existing numbering. Leave unknown blocks untouched pending review. |
+| F04 | Structure | Detect title page, abstract, keywords, contents, introduction, headings 1–3, body, quotes, lists, captions, bibliography, conclusions and appendices. Use native heading styles, optional new chapter pages and preserve existing numbering. Leave unknown blocks untouched and flag them in the summary. |
 | F05 | Tables | Mandatory basic table formatting as detailed below. |
 | F06 | Figures and captions | Preserve images, charts, anchors and equations. Format existing figure/table captions independently, including number and title when distinguishable. Preserve automatic fields. |
 | F07 | Notes and references | Apply footnote typography, spacing and indentation. Format bibliography paragraphs including hanging indents. Preserve citation software fields, hyperlinks, source text and entry order. |
@@ -43,7 +46,7 @@ Explicit student overrides take priority over guide rules, followed by selected 
 
 ### F05 — required table behavior
 
-- Recognize actual Word tables and keep their cell contents out of the surrounding body paragraph pass. Distinguish data tables from layout tables on title pages. Protect uncertain tables until confirmed.
+- Recognize actual Word tables and keep their cell contents out of the surrounding body paragraph pass. Distinguish data tables from layout tables on title pages. Protect uncertain tables and explain skipped changes.
 - Support table-level and cell-level font family, size, paragraph spacing, line spacing and text alignment. Allow distinct header, first-column and remaining-cell rules. Use header precedence at intersections. Preserve inline emphasis and numeric strings, including Polish decimal commas.
 - Support uniform grid, no borders and minimal horizontal rules. Control top, bottom, header separator, inside horizontal and vertical borders. Account for existing cell borders and table styles which may otherwise reintroduce lines.
 - Format confirmed header rows and optionally repeat them across pages. Do not invent a header. Preserve row and column counts, merged spans, widths, row order, embedded objects and nesting. Skip unsafe operations on complex tables with a specific warning.
