@@ -117,7 +117,8 @@ form .primary { width: 100% }
   .result-bar h1 { font-size: 21px }
   .result-bar button { padding: 10px; font-size: 13px }
 }
-.result-bar h1 { min-width: 0; overflow-wrap: anywhere }
+.changes p { font-size: 13px; color: var(--muted) }
+.result-bar h1 { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere }
 .result-bar button { flex: none }
 body:has(.processing) { overflow: hidden }
 .processing {

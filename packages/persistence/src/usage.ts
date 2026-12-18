@@ -1,7 +1,7 @@
 import type { Pool, PoolClient } from "pg"
 
 // Integer nanodollars throughout. Rates are nanodollars per token.
-export type Pricing = {version:string,input:number,cached:number,output:number}
+export type Pricing = {version:string,input:number,cached:number,output:number,write?:number}
 export type Limits = {revision?:number,document?:number,daily?:number}
 type Tokens = {input:number,cached:number,output:number}
 type Entry = {step:string,kind:"local"|"offline"|"cache"|"openai",model?:string,
@@ -48,34 +48,36 @@ export async function beginStep(db:PoolClient,lease:string,entry:Entry) {
 }
 
 export async function finishStep(db:PoolClient,ticket:Awaited<ReturnType<typeof beginStep>>,
-  ok:boolean,tokens?:Tokens) {
+  ok:boolean,tokens?:Tokens & {writes?:number}) {
   const {id,daily,held,pricing,paid} = ticket
+  const writes = tokens?.writes??0
   const cost = !paid ? 0 : pricing && tokens ?
-    (tokens.input-tokens.cached)*pricing.input+tokens.cached*pricing.cached+tokens.output*pricing.output : null
+    (tokens.input-tokens.cached-writes)*pricing.input+tokens.cached*pricing.cached+
+    writes*(pricing.write??pricing.input)+tokens.output*pricing.output : null
   const release = cost===null ? 0 : held
   // Detailed rows can disappear during a call. Still settle its anonymous daily total.
   if (paid) await db.query(`
     UPDATE usage_days SET input=input+$2,cached=cached+$3,output=output+$4,
-      cost=cost+$5,reserved=reserved-$6,unknown_calls=unknown_calls-$7 WHERE id=$1`,
-    [daily,tokens?.input??0,tokens?.cached??0,tokens?.output??0,cost??0,release,Number(cost!==null)])
+      cost=cost+$5,reserved=reserved-$6,unknown_calls=unknown_calls-$7,cache_writes=cache_writes+$8 WHERE id=$1`,
+    [daily,tokens?.input??0,tokens?.cached??0,tokens?.output??0,cost??0,release,Number(cost!==null),writes])
   await db.query(`
-    UPDATE usage_steps SET outcome=$2,input=$3,cached=$4,output=$5,cost=$6,reserved=reserved-$7
+    UPDATE usage_steps SET outcome=$2,input=$3,cached=$4,output=$5,cost=$6,reserved=reserved-$7,cache_writes=$8
     WHERE id=$1 AND outcome='pending'`,
-    [id,ok?"success":"failed",tokens?.input,tokens?.cached,tokens?.output,cost,release])
+    [id,ok?"success":"failed",tokens?.input,tokens?.cached,tokens?.output,cost,release,tokens?writes:null])
 }
 
-export type Totals = Tokens & {cost:number,reserved:number,calls:number,unknown:number}
+export type Totals = Tokens & {writes:number,cost:number,reserved:number,calls:number,unknown:number}
 type Step = {step:string,attempt:number,started:string,kind:Entry["kind"],outcome:string,
-  model:string|null,pricing:Pricing|null,input:number|null,cached:number|null,output:number|null,
+  model:string|null,pricing:Pricing|null,input:number|null,cached:number|null,writes:number|null,output:number|null,
   cost:number|null,reserved:number}
 type Revision = {id:string,state:string,current:boolean,initial:boolean,attempts:number,steps:Step[]}
 function summarize(steps:Step[]):Totals {
-  const total = {input:0,cached:0,output:0,calls:0,unknown:0,cost:0,reserved:0}
+  const total = {input:0,cached:0,writes:0,output:0,calls:0,unknown:0,cost:0,reserved:0}
   for (const step of steps) {
     if (step.kind!=="openai" || step.outcome==="blocked") continue
     total.calls++
     if (step.cost===null) total.unknown++
-    for (const key of ["input","cached","output","cost","reserved"] as const) total[key]+=step[key]??0
+    for (const key of ["input","cached","writes","output","cost","reserved"] as const) total[key]+=step[key]??0
   }
   return total
 }
@@ -84,7 +86,7 @@ export async function usageReport(db:Pool,jobId?:string) {
   const days = (await db.query<Totals & {day:string,documents:number}>(`
     SELECT day::text,count(*)::int AS documents,sum(calls)::int AS calls,
       sum(unknown_calls)::int AS unknown,sum(input)::float8 AS input,sum(cached)::float8 AS cached,
-      sum(output)::float8 AS output,sum(cost)::float8 AS cost,sum(reserved)::float8 AS reserved
+      sum(cache_writes)::float8 AS writes,sum(output)::float8 AS output,sum(cost)::float8 AS cost,sum(reserved)::float8 AS reserved
     FROM usage_days WHERE day >= (now() AT TIME ZONE 'UTC')::date-29
     GROUP BY day ORDER BY day DESC`)).rows
   if (!jobId) return {days}
@@ -94,7 +96,7 @@ export async function usageReport(db:Pool,jobId?:string) {
         'kind',u.kind,'model',u.model,'pricing',u.pricing,'outcome',
         CASE WHEN u.outcome='pending' AND (u.attempt<r.attempts OR r.lease IS NULL
           OR r.lease_until<=clock_timestamp()) THEN 'interrupted' ELSE u.outcome END,'input',u.input,
-        'cached',u.cached,'output',u.output,'cost',u.cost,'reserved',u.reserved)
+        'cached',u.cached,'writes',u.cache_writes,'output',u.output,'cost',u.cost,'reserved',u.reserved)
         ORDER BY u.id) FILTER(WHERE u.id IS NOT NULL),'[]') AS steps
     FROM revisions target JOIN sessions s ON s.id=target.session_id
     JOIN revisions r ON r.session_id=s.id LEFT JOIN usage_steps u ON u.revision_id=r.id

@@ -20,11 +20,37 @@ export type AnalysisRequest = Context & (
   | { task: "structure", blocks: Preview[] }
   | { task: "requirements", blocks: Segment[], preset: z.infer<typeof Preset> }
 )
-export type TokenUsage = {input:number,cached:number,output:number}
+export type TokenUsage = {input:number,cached:number,output:number,writes?:number}
 export interface Meter {
   beforeRequest(model:string,bytes:number,maxOutput:number):Promise<void>
   usage(tokens:TokenUsage):void
 }
+const failures = {
+  auth:"OpenAI rejected the server’s API key (401)",
+  access:"OpenAI denied access (403). Check project permissions and model access",
+  model:"OpenAI could not find the model (404). Check the model name and project access",
+  credits:"The OpenAI organization has run out of API credits",
+  organization:"The OpenAI organization reached its spending or usage limit",
+  project:"The OpenAI project reached its spending limit",
+  keyLimit:"The OpenAI API key reached its spending limit",
+  quota:"The OpenAI project has insufficient quota. Check billing and spending limits",
+  billing:"OpenAI declined the request (429). Check the project’s billing, credits and quota",
+  rate:"OpenAI rate limit reached (429). Wait before retrying",
+  request:"OpenAI rejected the request (400). Check model and structured output support",
+  unavailable:"OpenAI is temporarily unavailable",
+  connection:"The server could not connect to OpenAI",
+  timeout:"OpenAI request timed out",
+  output:"OpenAI returned an incomplete or invalid analysis",
+  budget:"The configured AI spending limit blocked this request",
+  other:"OpenAI analysis failed",
+} as const
+
+export class AnalysisFailure extends Error {
+  readonly code:keyof typeof failures
+  constructor(code:keyof typeof failures) { super(failures[code]); this.code = code }
+  get description() { return failures[this.code] }
+}
+
 export interface AnalysisProvider {
   readonly model?:string
   readonly version: string
@@ -94,7 +120,13 @@ function requirements(input: Parsed) {
   const sources = new Map<string,z.infer<typeof SourceLocation>>()
   const seen = new Set<string>()
   const blocks: Segment[] = []
-  for (const { text, source, table, row, column } of input.requirements) {
+  // Only a standalone student note is shorthand. Guides and contextual prose
+  // still need interpretation (e.g. "do not use APA 7").
+  const notes = input.requirements.filter(r => r.source.kind === "note")
+  const shorthand = notes.length === 1 && /^apa\s*7$/i.test(notes[0]!.text.trim()) ? notes[0] : undefined
+  for (const requirement of input.requirements) {
+    if (requirement === shorthand) continue
+    const { text, source, table, row, column } = requirement
     const key = hash(source)
     if (seen.has(key)) reject()
     seen.add(key)
@@ -107,7 +139,7 @@ function requirements(input: Parsed) {
         ...(table === undefined || row === undefined || column === undefined ? {} : { table, row, column }) })
     }
   }
-  return { sources, groups: chunks(blocks) }
+  return { sources, groups: chunks(blocks), shorthand }
 }
 
 function mergeChanges(prior:Rule[], changes:Rule[]) {
@@ -159,8 +191,9 @@ export class AnalysisSession {
     const hit = cache.get(key)
     if (hit) return hit
     if (cache.size >= 32) cache.delete(cache.keys().next().value!)
-    const pending = load().catch(() => {
+    const pending = load().catch(error => {
       if (cache.get(key) === pending) cache.delete(key)
+      if (error instanceof AnalysisFailure) throw error
       throw Error("Analysis failed")
     })
     cache.set(key, pending)
@@ -181,7 +214,7 @@ export class AnalysisSession {
     const ids = new Set(blocks.map(b => b.id))
     if (overrides.some(rule => !ids.has(rule.target)) || corrections.some(role => !ids.has(role.id))) reject()
     const structure = chunks(previews)
-    const { groups, sources } = requirements(input)
+    const { groups, sources, shorthand } = requirements(input)
     const version = ["analysis-v3", this.#provider.version]
     // Header confirmations and protection choices are local, never provider inputs.
     const structureKey = hash([version, documentId, previews,input.previousRoles])
@@ -204,6 +237,7 @@ export class AnalysisSession {
     })
     const reading = this.#memo(this.#readings, requirementsKey, async () => {
       const result: Reading = { segments:new Map(),patches:[],presets:[], templates: [], warnings: [] }
+      if (shorthand) result.presets.push({name:"apa7", source:shorthand.source})
       for (const group of groups) {
         const response = RequirementsResponse.parse(await this.#ask({task:"requirements", preset, ...group}))
         const ids = new Set(group.blocks.map(b => b.id))

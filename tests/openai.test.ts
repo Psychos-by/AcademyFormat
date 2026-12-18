@@ -71,7 +71,7 @@ test.each([
   { status: "completed", output: [{ ...message, content: [{ type: "output_text", text: '{"rawXML":"bad"}' }] }] },
 ])("rejects incomplete, ambiguous or invalid provider output (case %#)", async data => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(data)))
-  await expect(provider.analyze(request)).rejects.toThrow(/^OpenAI analysis failed$/)
+  await expect(provider.analyze(request)).rejects.toThrow(/^OpenAI returned an incomplete or invalid analysis$/)
 })
 
 test("provider and transport errors expose no private data and oversized requests never leave", async () => {
@@ -80,8 +80,8 @@ test("provider and transport errors expose no private data and oversized request
     .mockResolvedValueOnce(new Response(apiKey, { status: 429 }))
     .mockResolvedValueOnce(Response.json({ ...success, padding: "a".repeat(513 * 1024) }))
   vi.stubGlobal("fetch", mock)
-  for (let i = 0; i < 3; i++)
-    await expect(provider.analyze(request)).rejects.toThrow(/^OpenAI analysis failed$/)
+  for (const code of ["connection","rate","output"])
+    await expect(provider.analyze(request)).rejects.toMatchObject({code})
   await expect(provider.analyze({ ...request, before: "a".repeat(513 * 1024) })).rejects.toThrow()
   expect(mock).toHaveBeenCalledTimes(3)
 })
@@ -103,7 +103,7 @@ test("resolution accepts only a candidate ID or abstention and an explanation",a
   vi.stubGlobal("fetch",mock)
   const input = {task:"resolve" as const,blocks:[],before:"",after:""}
   await expect(provider.analyze(input)).resolves.toEqual(decision)
-  await expect(provider.analyze(input)).rejects.toThrow("OpenAI analysis failed")
+  await expect(provider.analyze(input)).rejects.toThrow("OpenAI returned an incomplete or invalid analysis")
 })
 
 test("meter captures usage before rejecting incomplete output and ignores invalid counts",async ()=>{
@@ -112,8 +112,27 @@ test("meter captures usage before rejecting incomplete output and ignores invali
   const responses = [40,101,-1,1.5].map(cached_tokens=>Response.json({
     status:"incomplete",usage:{input_tokens:100,output_tokens:12,input_tokens_details:{cached_tokens}},
   }))
+  responses.push(Response.json({status:"incomplete",usage:{input_tokens:100,output_tokens:12,
+    input_tokens_details:{cached_tokens:40,cache_write_tokens:61}}}))
   vi.stubGlobal("fetch",vi.fn(async()=>responses.shift()))
-  for (let i=0;i<4;i++) await expect(provider.analyze(request,meter)).rejects.toThrow()
-  expect(meter.beforeRequest).toHaveBeenCalledTimes(4)
-  expect(usage).toHaveBeenCalledExactlyOnceWith({input:100,cached:40,output:12})
+  for (let i=0;i<5;i++) await expect(provider.analyze(request,meter)).rejects.toThrow()
+  expect(meter.beforeRequest).toHaveBeenCalledTimes(5)
+  expect(usage).toHaveBeenCalledExactlyOnceWith({input:100,cached:40,output:12,writes:0})
+})
+
+test.each([
+  [401,{}, "auth"], [403,{}, "access"], [404,{}, "model"], [400,{}, "request"],
+  [503,{}, "unavailable"], [429,{code:"insufficient_quota"}, "quota"],
+  [429,{type:"insufficient_quota"}, "quota"],
+  [429,{code:"credit_balance_exhausted",type:"insufficient_quota"}, "credits"],
+  [429,{code:"organization_spend_limit_exceeded"}, "organization"],
+  [429,{code:"project_spend_limit_exceeded"}, "project"],
+  [429,{code:"api_key_spend_limit_exceeded"}, "keyLimit"],
+  [429,{message:"Check billing "+apiKey}, "billing"],
+  [429,{code:"rate_limit_exceeded",message:"See billing "+apiKey}, "rate"],
+] as const)("sanitizes provider failure %#",async (status,detail,code)=>{
+  vi.stubGlobal("fetch",vi.fn(async()=>Response.json({error:{message:apiKey,...detail}},{status})))
+  const failure = provider.analyze(request)
+  await expect(failure).rejects.toMatchObject({code})
+  await expect(failure).rejects.not.toThrow(apiKey)
 })

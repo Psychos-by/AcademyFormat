@@ -7,12 +7,12 @@ Read [agent instructions](../AGENTS.md), [scope](MVP.md), [contracts and decisio
 | Field | Current value |
 |---|---|
 | Last update | 2026-12-18 |
-| Phase | P13 through P13e complete locally. P14 ready for formatmywork.com. |
-| Resume at | P14. Start with a Linux renderer isolation check and Compose configuration for the VPS. Follow the approved public addresses in [D14](ARCHITECTURE.md#d14--format-my-work-public-addresses-2026-12-18). |
+| Phase | P13 through P13i complete locally. P13j required before release. [R01 results review](FORMATIGO.md) complete. P14 ready for formatmywork.com. |
+| Resume at | P13j. Start with a synthetic missing-TOC variant of A and preservation tests. Verify API credits and limits before retrying the existing session with a restarted worker. Independent work continues at P14. Start with a Linux renderer isolation check and Compose configuration for the VPS. Follow the approved public addresses in [D14](ARCHITECTURE.md#d14--format-my-work-public-addresses-2026-12-18). |
 | Next technical decision | Define the Linux worker sandbox, font set and network separation before trusting VPS previews. |
-| Last verification | [P13 evidence](evidence/P13.md). Local T06, T07, T09 and T11 passed. P13e passed local T09 and T13 with synthetic metering, real PostgreSQL and rendering. See 2026-12-18 log. |
-| Blockers | None for starting P14. Arial substitution, synthetic chart fidelity, live provider, Word and Zotero remain release concerns. |
-| Working tree | Stop old workers before migration 004. Set ACADEMY_USAGE_KEY for /usage. Demo data disappears on shutdown. Historical usage cannot be backfilled. |
+| Last verification | P13i passed 168 offline tests and native browser/API tests. P13h passed 166 offline tests, browser, storage and API (retry). Release T09–T11 require fresh verification. R01 inspected the prepayment page and passed 36 focused offline tests. P13g passed 166 offline tests and native API, usage and browser retry tests. [P13 evidence](evidence/P13.md). Local T06, T07, T09 and T11 passed. P13f passed local T09 and T13 with synthetic Luna usage, native PostgreSQL and rendering. See 2026-12-18 log. |
+| Blockers | Both live synthetic analysis calls returned HTTP 429 with billing-related text. None for starting P14. Arial substitution, synthetic chart fidelity, live provider, Word and Zotero remain release concerns. |
+| Working tree | Stop old workers before migrations 005–006. Restart API and worker for P13i. Set ACADEMY_USAGE_KEY for /usage. Demo data disappears on shutdown. Historical usage cannot be backfilled. |
 
 ## How to track work
 
@@ -40,8 +40,14 @@ Use TODO, ACTIVE, BLOCKED or DONE. A TODO row is ready when all dependencies are
 | P13c | DONE | P13 | Prepare the public name and browser identity for formatmywork.com. Check the client build and browser journey. | apps/web, tests/browser.integration.ts, 2026-12-18 branding log |
 | P13d | DONE | P13 | Bookmark jobs, display manuscript name, suffix exports and cover processing with a loader. Rerun T09. | D15, tests/browser.integration.ts, 2026-12-18 log |
 | P13e | DONE | P13d | Meter AI calls, enforce configurable budgets and verify private daily and job dashboards with revision and step detail. | D16, tests/{usage,browser}.integration.ts, 2026-12-18 log |
-| P14 | TODO | P13e | Complete Docker Compose startup for the VPS, documented limits, isolation, expiry, provider disclosure and error handling. Build E, run automated T01–T11 and T13 from clean setup and link results. | — |
-| P15 | TODO | P14 | Verify release candidate. Run live synthetic OpenAI checks, desktop Word and Zotero checks, T01–T13, and document limitations. Fill release record below. No release with unverified required cases. | — |
+| P13f | DONE | P13e | Price GPT-6 Luna including cache writes and verify budget reservations and totals. | D16, tests/{pricing.test,usage.integration}.ts, 2026-12-18 Luna log |
+| P13g | DONE | P13f | Diagnose OpenAI failures, expose safe causes and verify retry guidance. | 2026-12-18 log |
+| R01 | DONE | P13g | Compare the processed Formatigo page with local results and identify release investigations and additions. | [Research](FORMATIGO.md), 2026-12-18 log |
+| P13h | DONE | P13g | Ten corrections, 14-day deadline, preview watermarks and PDF delivery. | D17, 2026-12-18 P13h log |
+| P13i | DONE | P13h | Resolve standalone apa7 instructions and add missing TOC generation to release scope. | D18, 2026-12-18 log |
+| P13j | TODO | P13i | Before release, generate a missing native Word TOC from headings 1–3 on explicit request or guide requirement. Preserve manual and existing contents, validate generated fields and PDF pagination, warn on ambiguity and verify refresh in Word. | T05, T12 |
+| P14 | TODO | P13h | Complete Docker Compose startup for the VPS, documented limits, isolation, expiry, provider disclosure and error handling. Build E, run automated T01–T11 and T13 from clean setup and link results. | — |
+| P15 | TODO | P14, P13j | Verify release candidate. Run live synthetic OpenAI checks, desktop Word and Zotero checks, T01–T13, and document limitations. Fill release record below. No release with unverified required cases. | — |
 
 Dependencies allow independent work on guides, rendering and persistence once their contracts exist. If a task grows, split it into numbered subtasks here, retain its parent exit criteria and document remaining work.
 
@@ -207,3 +213,32 @@ Append a short entry for every working session. Keep the latest actionable state
 - Updated apps/web/{main.tsx,Usage.tsx,usage.css}, packages/intelligence/src/{analysis,openai}.ts, packages/persistence/{migrations/004.sql,src/index.ts,src/usage.ts}, packages/server/src/{api,start,worker,meter,pricing}.ts, tests/{demo,fixtures/local,openai.test,pricing.test,browser.integration,persistence.integration,usage.integration}.ts, README and docs/{PLAN,MVP,ARCHITECTURE,ACCEPTANCE}.md. Preserved P13d edits. Local T13 PASS with synthetic Responses, discounted input, failed attempts, cache reuse, limits, authorization, deletion and browser lookup. No release candidate.
 - `pnpm check` passed strict typing and 152 tests. `pnpm build:web` passed with existing directive warnings. Native `pnpm test:browser` passed. Native `node --test tests/usage.integration.ts tests/persistence.integration.ts` passed 10/10. Native `node --test tests/usage.integration.ts tests/persistence.integration.ts tests/api.integration.ts tests/browser.integration.ts` passed 11/12 with a fetch EPIPE in the API suite. Native `node --test --test-concurrency=1 tests/api.integration.ts tests/browser.integration.ts tests/persistence.integration.ts tests/usage.integration.ts` passed 12/12. After adding child lookup and unknown-price cases, `pnpm typecheck` and native `node --test tests/usage.integration.ts` passed. Reviewed diffs and ran `git diff --check`. Skipped standalone preview tests because rendering was unchanged and exercised by integration tests. No live OpenAI charges, VPS, Word or Zotero checks.
 - Usage is estimated. Missing metadata holds reservations. The parallel HTTP failure did not reproduce serially. Next start P14 with Linux renderer isolation, then configure private operator access and verify pricing against live synthetic calls before release.
+
+### 2026-12-18 — P13f Luna pricing
+
+- Added standard gpt-6-luna rates and separate cache write accounting to packages/{server/src/{pricing,meter},intelligence/src/{analysis,openai},persistence/src/{index,usage}}.ts, packages/persistence/migrations/005.sql and apps/web/Usage.tsx. Updated README, docs/{ACCEPTANCE,ARCHITECTURE,PLAN}.md and tests/{pricing.test,openai.test,usage.integration,persistence.integration}.ts.
+- Local T13 PASS. `pnpm check` passed strict typing and 153 tests. `pnpm build:web` passed. Native `node --test --test-concurrency=1 tests/usage.integration.ts tests/persistence.integration.ts tests/browser.integration.ts` passed 11/11 including T09, migration, Luna reservations and mixed cache reads and writes. Reviewed diff and ran `git diff --check`. Skipped standalone API and renderer suites because browser and usage tests exercise both. No live calls or invoice comparison. Estimates assume standard pricing and the default 30-minute cache lifetime. Next start P14 with Linux renderer isolation.
+
+### 2026-12-18 — P13g analysis failures and recovery
+
+- Updated packages/intelligence/src/{analysis,openai}.ts, packages/server/src/{meter,worker}.ts, apps/web/main.tsx, tests/{openai.test,usage.integration,browser.integration}.ts, README and docs/{ARCHITECTURE,PLAN}.md. Preserved P13f edits. Only fixed error descriptions cross the worker boundary. Retry retains the original upload and job.
+- Local step metadata showed successful input processing and two failed calls without token counts. Two authorized synthetic gpt-5.4-mini probes with 512 output tokens each returned HTTP 429 with billing-related text. Exact account limit unknown. No user content sent by the probes. Live T07 remains blocked.
+- `pnpm check` passed types and 166 tests including specific credit and limit codes. `pnpm build:web` passed with directive warnings. Native `node --test --test-concurrency=1 tests/usage.integration.ts tests/browser.integration.ts tests/api.integration.ts` passed 3/3 and `pnpm test:browser` passed with synthetic billing denial and same-job recovery. Native runs preceded the final error-code mapping covered offline. Reviewed diff and ran `git diff --check`. Skipped standalone renderer, Word and Zotero checks as formatting was unchanged. Next confirm API organization credits or limits and retry after restarting the API. P14 remains independently ready.
+
+### 2026-12-18 — R01 processed results review
+
+- Added docs/FORMATIGO.md and updated docs/PLAN.md. Inspected one Polish Safari result, gallery, enlarged preview, checks and delivery disclosure. Compared with local UI, worker and T09 test source. Recommendations only. No checkout, paid output, deletion or new release claims.
+- `pnpm exec vitest run tests/table.test.ts tests/preview.test.ts tests/manuscript.test.ts tests/academic.test.ts` passed 36/36. Verified relative report links with Python pathlib and reviewed the diff with `git diff --check`. Skipped full integration, live AI, Word and Zotero runs for this documentation review. Rules and request counts cannot establish measured corrections.
+- Next start the P14 Linux renderer isolation check. P13g live retry still depends on resolving the provider limit.
+
+### 2026-12-18 — P13h corrections and file delivery
+
+- Updated apps/web/{Preview,Upload,main}.tsx, client.ts, style.css, packages/persistence/{migrations/006.sql,src/index.ts}, packages/server/src/api.ts, tests/{api,browser,persistence}.integration.ts, README.md and docs/{MVP,ACCEPTANCE,ARCHITECTURE,FORMATIGO,PLAN}.md. Preserved pending changes. Earlier sessions keep their deadlines. The cap counts successful follow-ups. Both downloads remain clean.
+- `pnpm check` passed 166 tests and types. `pnpm build:web` passed with directive warnings. `node --test --test-concurrency=1 tests/persistence.integration.ts tests/api.integration.ts tests/browser.integration.ts` passed storage and browser, API failed with fetch EPIPE. `node --test tests/api.integration.ts` passed on retry including the tenth correction and denial after Undo. Reviewed the synthetic browser result screenshot and diff. `git diff --check` passed.
+- Release T09–T11 remain NOT RUN. No deployed migration, old-session upgrade rehearsal, live AI, Word or Zotero checks in this local change. PDF font substitution and stale contents require review. Missing TOC creation remains deferred. Next verify Linux renderer isolation and fonts in P14.
+
+### 2026-12-18 — P13i APA 7 shorthand and TOC scope
+
+- Updated packages/intelligence/src/{analysis,fake}.ts, packages/server/src/start.ts, tests/{analysis.test,browser.integration,fixtures/provider}.ts, README.md and docs/{PLAN,MVP,ACCEPTANCE,ARCHITECTURE,FORMATIGO}.md. Preserved staged work. Standalone apa7 selects the verified heading and table preset. P13j gates P15. TOC insertion is planned only.
+- `pnpm check` passed types and 168 offline tests. `node --test --test-concurrency=1 tests/browser.integration.ts tests/api.integration.ts` passed 2/2, including APA 7 provenance and downloaded minimal borders with prior font size retained. Reviewed staged context and working diff. `git diff --check` passed. Live model comparison skipped due to prior billing denial. No desktop Word or Zotero run. Release T05, T07, T09 and T12 remain NOT RUN.
+- Next build the missing-TOC fixture for P13j. Verify safe insertion, no duplicates and PDF pagination before release. Offline structure detection is limited to known native heading styles and table candidates.

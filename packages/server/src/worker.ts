@@ -4,7 +4,7 @@ import { createHash } from "node:crypto"
 import { plan } from "@academy/core"
 import { docxCapabilities, openManuscript } from "@academy/docx"
 import { extractGuides } from "@academy/instructions"
-import { AnalysisSession, type AnalysisProvider } from "@academy/intelligence"
+import { AnalysisFailure, AnalysisSession, type AnalysisProvider } from "@academy/intelligence"
 import type { Store } from "@academy/persistence"
 import { prepareRevision } from "@academy/preview"
 
@@ -104,9 +104,10 @@ export async function workOnce(store:Store, provider:AnalysisProvider, render = 
     await store.publish(lease,document,preview,{originalPreview:before.preview,
       report:{...report,operations,...metadata,originalPages:before.pages,originalPreviewHash:before.previewHash}})
     // Publication settles its step atomically with the READY state.
-  } catch {
+  } catch (error) {
     await finish?.(false)
-    await store.fail(lease,false,{error:"Revision failed",stage})
+    await store.fail(lease,false,error instanceof AnalysisFailure
+      ? {error:error.description,stage} : {error:"Revision failed",stage})
   } finally {
     active = false
     clearInterval(heartbeat)

@@ -53,7 +53,7 @@ export function Upload({live,disabled,start}:{
       <div className="privacy"><LockKeyhole size={17}/><div>
         {live ? "OpenAI receives excerpts from your document, guidelines and requests to identify structure and formatting rules. Its own retention policies apply."
           : "Offline mode uses simulated responses. No content is sent to OpenAI."}
-        {" "}Files expire 24 hours after the session starts. Bookmarks work in this browser profile until then. You can delete the session at any time.
+        {" "}Files expire 14 days after the session starts. Bookmarks work in this browser profile until then. You can delete the session at any time.
       </div></div>
       <button className="primary" disabled={!!issue || !docs.length || !(guides.length || notes.trim())}>
         Format document <ArrowRight size={18}/>

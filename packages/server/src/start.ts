@@ -1,14 +1,14 @@
 import { policyFor } from "./pricing.ts"
 import { resolve } from "node:path"
 import { setTimeout as sleep } from "node:timers/promises"
-import { FakeProvider, openAIProvider } from "@academy/intelligence"
+import { offlineProvider, openAIProvider } from "@academy/intelligence"
 import { Store } from "@academy/persistence"
 import { createApi, workOnce } from "./index.ts"
 
 async function start() {
   const mode = process.env.ACADEMY_PROVIDER ?? "offline"
   if (mode !== "offline" && mode !== "openai") throw Error("Invalid provider")
-  const provider = mode === "offline" ? new FakeProvider() : openAIProvider({
+  const provider = mode === "offline" ? offlineProvider() : openAIProvider({
     apiKey:process.env.OPENAI_API_KEY ?? "",model:process.env.OPENAI_MODEL ?? "",
   })
   const policy = policyFor(mode==="openai"?process.env.OPENAI_MODEL:undefined,process.env)

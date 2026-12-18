@@ -1,7 +1,7 @@
 import { Role, Rule } from "@academy/core"
 import { z } from "zod"
 import {
-  type Meter, type AnalysisProvider, type AnalysisRequest, StructureResponse, RequirementsResponse,
+  AnalysisFailure, type Meter, type AnalysisProvider, type AnalysisRequest, StructureResponse, RequirementsResponse,
 } from "./analysis.ts"
 
 const endpoint = "https://api.openai.com/v1/responses"
@@ -82,14 +82,11 @@ function decode(task: AnalysisRequest["task"], content: string) {
 const count = z.int().min(0).max(10_000_000)
 const usageSchema = z.object({
   input_tokens:count,output_tokens:count,
-  input_tokens_details:z.object({cached_tokens:count}),
-}).refine(value=>value.input_tokens_details.cached_tokens<=value.input_tokens)
+  input_tokens_details:z.object({cached_tokens:count,cache_write_tokens:count.optional()}),
+}).refine(value=>value.input_tokens_details.cached_tokens+(value.input_tokens_details.cache_write_tokens??0)<=value.input_tokens)
 
-async function output(response: Response,meter?:Meter) {
-  if (!response.ok || !response.body) {
-    await response.body?.cancel()
-    throw Error()
-  }
+async function readBody(response: Response) {
+  if (!response.body) throw Error()
   const reader = response.body.getReader()
   const decoder = new TextDecoder("utf-8", { fatal: true })
   let size = 0
@@ -105,10 +102,38 @@ async function output(response: Response,meter?:Meter) {
   } finally {
     await reader.cancel()
   }
-  const raw = JSON.parse(body + decoder.decode())
+  return JSON.parse(body + decoder.decode())
+}
+
+async function output(response: Response,meter?:Meter) {
+  if (!response.ok) {
+    const status = response.status
+    if (status===429) {
+      const body = await readBody(response).catch(()=>null)
+      const error = body?.error
+      switch (error?.code) {
+        case "credit_balance_exhausted": throw new AnalysisFailure("credits")
+        case "organization_usage_limit_exceeded":
+        case "organization_spend_limit_exceeded": throw new AnalysisFailure("organization")
+        case "project_spend_limit_exceeded": throw new AnalysisFailure("project")
+        case "api_key_spend_limit_exceeded": throw new AnalysisFailure("keyLimit")
+        case "rate_limit_exceeded":
+        case "slow_down": throw new AnalysisFailure("rate")
+      }
+      const quota = [error?.code,error?.type].some(code=>code==="insufficient_quota" ||
+        code==="billing_hard_limit_reached" || code==="insufficient_credits")
+      if (quota) throw new AnalysisFailure("quota")
+      throw new AnalysisFailure(typeof error?.message==="string" && /billing|quota|credit/i.test(error.message)
+        ? "billing" : "rate")
+    }
+    await response.body?.cancel()
+    throw new AnalysisFailure(status===401 ? "auth" : status===403 ? "access" :
+      status===404 ? "model" : status===400 ? "request" : status>=500 ? "unavailable" : "other")
+  }
+  const raw = await readBody(response)
   const usage = usageSchema.safeParse(raw?.usage)
   if (usage.success) meter?.usage({input:usage.data.input_tokens,output:usage.data.output_tokens,
-    cached:usage.data.input_tokens_details.cached_tokens})
+    cached:usage.data.input_tokens_details.cached_tokens,writes:usage.data.input_tokens_details.cache_write_tokens??0})
   const responseData = z.object({
     status: z.literal("completed"),
     output: z.array(z.union([
@@ -135,6 +160,7 @@ export function openAIProvider({ apiKey, model, timeoutMs = 30_000 }: {
     model,version: "openai-v4-" + model,
     async analyze(request,meter) {
       const signal = AbortSignal.timeout(timeoutMs)
+      let phase:"other"|"connection"|"output" = "other"
       try {
         const maxOutput = 8192
         const payload = JSON.stringify({
@@ -144,15 +170,18 @@ export function openAIProvider({ apiKey, model, timeoutMs = 30_000 }: {
         })
         if (Buffer.byteLength(payload) > maxBytes) throw Error()
         await meter?.beforeRequest(model,Buffer.byteLength(payload),maxOutput)
+        phase = "connection"
         const response = await fetch(endpoint, {
           method: "POST", redirect: "error", signal,
           headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json" },
           body: payload,
         })
+        phase = "output"
         return decode(request.task, await output(response,meter))
-      } catch {
+      } catch (error) {
         // Fetch, parsing and validation exceptions can contain private text or credentials.
-        throw Error(signal.aborted ? "OpenAI request timed out" : "OpenAI analysis failed")
+        if (error instanceof AnalysisFailure) throw error
+        throw new AnalysisFailure(signal.aborted ? "timeout" : phase)
       }
     },
   }

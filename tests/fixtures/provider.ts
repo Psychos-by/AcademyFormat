@@ -7,7 +7,7 @@ export function scriptedProvider() {
       ruleId:req.blocks.find(b=>b.rule.value===14)?.id ?? null,reason:"Explicit guide",
     }
     if (req.task==="structure") return {assignments:req.blocks.map(b=>({id:b.id,
-      role:b.text==="Analiza wyników." ? "body" : b.kind==="table" ? "dataTable" :
+      role:b.style==="Heading1" ? "heading1" : b.text==="Analiza wyników." ? "body" : b.kind==="table" ? "dataTable" :
         b.style==="Caption" ? "caption":"unknown"}))}
     const proposals = []
     const warnings = []

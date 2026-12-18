@@ -9,11 +9,11 @@ import { fixture } from "./fixtures/docx.ts"
 
 const settings:Settings = {schemaVersion:1,analysisVersion:"v1",roles:[],rules:[],operations:[],guides:[],
   request:{notes:"Private instructions",filenames:[]}}
-const usage = {input_tokens:100,input_tokens_details:{cached_tokens:40},output_tokens:12}
-const model = "gpt-5-mini"
+const usage = {input_tokens:100,input_tokens_details:{cached_tokens:40,cache_write_tokens:20},output_tokens:12}
+const model = "gpt-6-luna"
 const key = "synthetic-usage-key-for-integration"
 const provider = openAIProvider({model,apiKey:"synthetic"})
-const cost = 60*250+40*25+12*2000
+const cost = 40*100+40*10+20*125+12*500
 
 test("T13 usage, retry, privacy, authorization and concurrent reservations",async t=>{
   const pg = temporaryPostgres()
@@ -38,6 +38,9 @@ test("T13 usage, retry, privacy, authorization and concurrent reservations",asyn
   const mock = t.mock.method(globalThis,"fetch",async (_:unknown,init:RequestInit)=>{
     const payload = JSON.parse(String(init.body))
     const {task,blocks} = JSON.parse(payload.input)
+    const pending = (await store.usageReport(jobId)).revisions![0]!.steps
+      .find(s=>s.step===task && s.outcome==="pending")
+    assert.equal(pending?.reserved,(Buffer.byteLength(String(init.body))+1024)*125+8192*500)
     const result = task==="structure" ? {assignments:blocks.map(({id}:{id:string})=>({id,role:"unknown"}))}
       : {presets:[],proposals:[],warnings:blocks.map(({id}:{id:string})=>({id,reason:"unsupported"}))}
     return Response.json({status:"completed",usage,output:[{type:"message",role:"assistant",
@@ -50,7 +53,7 @@ test("T13 usage, retry, privacy, authorization and concurrent reservations",asyn
   assert.doesNotMatch(first.body,/private|Analiza|synthetic/i)
   const calls = mock.mock.callCount()
   assert.ok(calls>=2)
-  const total = {calls,input:100*calls,cached:40*calls,output:12*calls,cost:cost*calls,unknown:0,reserved:0}
+  const total = {calls,input:100*calls,cached:40*calls,writes:20*calls,output:12*calls,cost:cost*calls,unknown:0,reserved:0}
   assert.deepEqual(first.json().total,total)
   assert.equal(first.json().byTask.length,2)
   assert.equal(first.json().byTask[1].total.cost,cost)
@@ -66,6 +69,7 @@ test("T13 usage, retry, privacy, authorization and concurrent reservations",asyn
   const child = await store.enqueue(owner,settings,jobId)
   await workOnce(store,provider,undefined,policyFor(model,{ACADEMY_DOCUMENT_USD:"0"}))
   assert.equal(mock.mock.callCount(),calls)
+  assert.match(String((await store.revision(owner,child)).report.error),/spending limit/)
   const childResponse = await lookup(key,child)
   assert.equal(childResponse.statusCode,200)
   const report = childResponse.json()
@@ -84,12 +88,13 @@ test("T13 usage, retry, privacy, authorization and concurrent reservations",asyn
   await assert.rejects(store.beginStep(lease,{...entry,limits:{daily:100000}}))
   const finish = await store.beginStep(lease,{...entry,limits:{}})
   await store.revoke(owner)
-  await finish(false,{input:100,cached:40,output:12})
-  await finish(false,{input:100,cached:40,output:12})
+  await finish(false,{input:100,cached:40,writes:20,output:12})
+  await finish(false,{input:100,cached:40,writes:20,output:12})
   assert.equal((await lookup(key)).statusCode,404)
   assert.equal(pg.sql("SELECT count(*) FROM usage_steps"),"0")
   assert.equal(pg.sql("SELECT count(session_id) FROM usage_days"),"0")
   const day = (await store.usageReport()).days[0]!
+  assert.equal(day.writes,20*(calls+1))
   assert.equal(day.cost,cost*(calls+1))
   assert.equal(day.calls,calls+2)
   assert.equal(day.unknown,1)

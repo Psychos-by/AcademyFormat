@@ -14,3 +14,12 @@ test("versioned model rates and USD limits use integer nanodollars",()=>{
   for (const invalid of ["","-2","Infinity","NaN","0.0000000001"])
     expect(()=>policyFor("gpt-5-mini",{ACADEMY_DAILY_USD:invalid})).toThrow()
 })
+
+test("Luna prices default cache writes separately, including when budgets are enabled",()=>{
+  const model = "gpt-6-luna"
+  expect(policyFor(model,{ACADEMY_DAILY_USD:"1"}).pricing).toEqual({
+    version:"standard-2026-12-18",input:100,cached:10,output:500,write:125,
+  })
+  const price = {model,version:"custom",input:0.1,cached:0.01,output:0.5,write:0.15}
+  expect(policyFor(model,{ACADEMY_PRICING:JSON.stringify(price)}).pricing?.write).toBe(150)
+})

@@ -46,6 +46,8 @@ export function createApi(store:Store, provider:"offline"|"openai" = "offline",u
   })
   app.setErrorHandler((err,_,reply)=>{
     if (err instanceof Error && err.message==="Conflict") return reply.code(409).send({error:"Stale or conflicting request"})
+    if (err instanceof Error && err.message==="Correction limit")
+      return reply.code(409).send({error:"All 10 corrections have been used."})
     if (err instanceof BadInput) return reply.code(400).send({error:err.message})
     if (err instanceof Error && err.message === "Unavailable") return reply.code(404).send({error:"Unavailable"})
     if (err instanceof Error && err.message === "Guide limit") return reply.code(400).send({error:"Guide limit"})
@@ -62,7 +64,7 @@ export function createApi(store:Store, provider:"offline"|"openai" = "offline",u
     return store.usageReport(jobId)
   })
   app.post("/api/sessions",async (_,reply)=>reply.code(201).send({
-    token:await store.createSession(),expiresInHours:24,provider,
+    token:await store.createSession(),expiresInHours:336,provider,
   }))
   app.post(bookmark,async req=>({token:token(req),provider}))
   app.delete("/api/session",async (req,reply)=>{
@@ -109,7 +111,7 @@ export function createApi(store:Store, provider:"offline"|"openai" = "offline",u
     },parent,input.requestId)
     if (!parent) {
       const secure = req.protocol==="https" || req.headers["x-forwarded-proto"]==="https"
-      reply.header("Set-Cookie",`resume_${job}=${owner}; Path=/api/bookmarks/${job}; HttpOnly; SameSite=Strict; Max-Age=86400${secure?"; Secure":""}`)
+      reply.header("Set-Cookie",`resume_${job}=${owner}; Path=/api/bookmarks/${job}; HttpOnly; SameSite=Strict; Max-Age=1209600${secure?"; Secure":""}`)
     }
     return reply.code(202).send({id:job})
   })

@@ -2,16 +2,16 @@
 
 ## Product boundary
 
-A student supplies one existing DOCX and formatting requirements. The service returns a preview and an editable DOCX. The student's words and research remain their own. An unsupported rule must be visible to the student. Never claim blanket APA or university compliance.
+A student supplies one existing DOCX and formatting requirements. The service returns a preview, editable DOCX and PDF. The student's words and research remain their own. An unsupported rule must be visible to the student. Never claim blanket APA or university compliance.
 
 | Input or output | MVP behavior |
 |---|---|
 | Manuscript | Exactly one readable, unencrypted DOCX. Reject other formats, invalid packages and macro-enabled files. |
 | Instructions | Zero or more DOCX, text-based PDF or TXT files, optionally combined with notes and a preset. No RTF or OCR. Preserve filename and source location for extracted rules. |
 | Notes | Free text, including Polish and English. Treat instructions as formatting preferences only. |
-| Presets | Support APA 7 and Polish APA 7 layout subsets when requested in text or guides. Document supported rules and sources. |
-| Preview | Page-by-page browser preview of the selected revision, zoom, navigation and original/formatted switch. PDF is an internal rendering format. |
-| Download | Only the validated DOCX corresponding to the selected preview. Student can delete the session. |
+| Presets | Support APA 7 and Polish APA 7 layout subsets when requested in text or guides. Treat a standalone `apa7` note as an explicit APA 7 request, initially or on follow-up. Document supported rules and sources. |
+| Preview | Page-by-page browser preview of the selected revision, zoom, navigation and original/formatted switch. Watermark both browser views. |
+| Download | Offer the current validated formatted DOCX and matching PDF without watermarks. Student can delete the session. |
 
 ## Student journey
 
@@ -22,13 +22,13 @@ A student supplies one existing DOCX and formatting requirements. The service re
 5. Apply supported changes to a copy, verify integrity, render and display the result. Show what changed and what could not be verified. Block release on unexplained content differences, unreadable output or failed rendering.
 6. Accept changes in natural language only. Regenerate from the immutable original using the updated requirements. Keep the current result available if an adjustment fails.
 7. Offer Undo instead of history. Confirm with “Undo the latest change? All changes from your last request will be lost. Your change count will stay the same.” Cancel keeps the current result. Undo restores the previous successful result and its requirements. There is no redo. Disable Undo at the initial result.
-8. Download the current validated result with `_formatMyWork` before the DOCX extension or delete the session. Explain that local fonts and Word pagination can differ from the preview.
+8. Download the current validated result with `_formatMyWork` before either extension or delete the session. Explain that PDF fonts and page breaks can differ from Word. Display the local expiry date and time beside the correction count. New sessions and their bookmarks expire 14 days after session creation.
 
 ## Requirements policy
 
 AI reconciles initial guides, notes and requested presets together. Prefer explicit instructions over examples and preset defaults. Explain conflict decisions with sources. When a safe choice is unavailable, preserve the affected content and report the limitation. Protect the title page by default.
 
-Each later request overrides earlier requirements only where the same targets and properties overlap. Preserve unrelated requirements. Count each successful follow-up request once, even if it changes several properties. The initial result starts at zero. Failed requests, retries of the same completed request and Undo never change the count.
+Each later request overrides earlier requirements only where the same targets and properties overlap. Preserve unrelated requirements. Count each successful follow-up request once, even if it changes several properties. Display “Corrections applied: 0/10” initially. Limit each session to ten successful follow-ups. Keep Undo and downloads available at the limit. Failed requests, retries of the same completed request and Undo never change the count.
 
 ## Required formatting capabilities
 
@@ -41,7 +41,7 @@ Each later request overrides earlier requirements only where the same targets an
 | F05 | Tables | Mandatory basic table formatting as detailed below. |
 | F06 | Figures and captions | Preserve images, charts, anchors and equations. Format existing figure/table captions independently, including number and title when distinguishable. Preserve automatic fields. |
 | F07 | Notes and references | Apply footnote typography, spacing and indentation. Format bibliography paragraphs including hanging indents. Preserve citation software fields, hyperlinks, source text and entry order. |
-| F08 | Pagination and contents | Preserve existing fields and numbering. Support continuous page numbering, alignment, typography and hiding first-page number in simple sections. Keep existing TOC fields and request refresh on open where supported. Warn if cached page numbers may be stale. |
+| F08 | Pagination and contents | Preserve existing fields and numbering. Support continuous page numbering, alignment, typography and hiding first-page number in simple sections. Keep existing TOC fields. When requested by the student or required by a guide and missing, insert one editable Word TOC from heading levels 1–3. Avoid duplicating manual contents. Verify rendered page numbers and request refresh on open where supported. Warn if cached page numbers may be stale. |
 | F09 | Presets | Apply only verified layout rules. Support Polish characters and document language metadata. List unsupported rules, especially citation conversion. |
 
 ### F05 — required table behavior
@@ -61,4 +61,4 @@ Operators can inspect estimated AI spend by UTC day, document, revision, attempt
 
 ## Deferred
 
-Later releases may include section-specific numbering from the introduction, Roman front matter, automatic TOC generation and refresh, numbering conversion, mirrored layouts, table resizing, repeating complex multirow headers, caption creation, citation conversion, text cleanup, university templates and other file formats. Accounts, billing, subscriptions, OCR, full document editing and manual review services are outside the MVP.
+Later releases may include section-specific numbering from the introduction, Roman front matter, numbering conversion, mirrored layouts, table resizing, repeating complex multirow headers, caption creation, citation conversion, text cleanup, university templates and other file formats. Accounts, billing, subscriptions, OCR, full document editing and manual review services are outside the MVP.

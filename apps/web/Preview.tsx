@@ -25,7 +25,20 @@ function Page({pdf, number, label, retry}:{
       target.height = Math.ceil(viewport.height)
       render = page.render({canvas:target, viewport})
       await render.promise
-      if (!disposed) setState("ready")
+      if (disposed) return
+      // Mark the displayed page only. The validated PDF stays byte-for-byte intact.
+      const ctx = target.getContext("2d")!
+      ctx.save()
+      ctx.fillStyle = "rgba(81,70,206,0.12)"
+      ctx.textAlign = "center"
+      ctx.font = "600 " + Math.min(target.width / 19, target.height / 12) + "px sans-serif"
+      for (const fraction of [0.2,0.5,0.8]) {
+        ctx.setTransform(1,0,0,1,target.width / 2,target.height * fraction)
+        ctx.rotate(-Math.PI / 8)
+        ctx.fillText("Format My Work · Preview",0,0)
+      }
+      ctx.restore()
+      setState("ready")
     }
     draw().catch(() => { if (!disposed) setState("failed") })
     return () => {

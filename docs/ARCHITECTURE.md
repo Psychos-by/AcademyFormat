@@ -8,7 +8,7 @@ Use a TypeScript modular monolith with a web client, HTTP API and background wor
 |---|---|
 | DOCX work input/output, DOCX/PDF/TXT guides, OpenAI, PostgreSQL, basic tables | User requirements |
 | Node.js, TypeScript, shared Zod schemas, React/Vite, Fastify, Drizzle, Vitest, Playwright and Docker Compose | Proposed implementation defaults. Record material changes below. |
-| Temporary private filesystem, anonymous sessions, 24-hour expiry from creation | Initial operating assumptions. Disclose expiry and confirm retention configuration before public use. |
+| Temporary private filesystem, anonymous sessions, 14-day expiry from creation | Initial operating assumptions. Disclose expiry and confirm retention configuration before public use. |
 | LibreOffice for rendering, PDF.js for viewing and PDF guide extraction | Starting choice. Validate against Word and record font differences. |
 | DOCX library | Selective OOXML edits per D01. |
 
@@ -101,7 +101,7 @@ Use a shared bounded DOCX reader, strict UTF-8 text and PDF.js page extraction. 
 
 ## D04 — Durable sessions, 2026-12-17
 
-Use parameterized pg queries and transactional SQL migrations for the store instead of the proposed ORM. A revision doubles as the durable queue entry, keeping claims and publication in one row. Workers use SKIP LOCKED, renewable 60-second lease tokens and at most three attempts. Only a live lease can publish a document and preview together. Store SHA-256 hashes of opaque credentials and artifacts. Session access expires 24 hours after creation. Revoke before purging the private directory and cascaded records. Retry interrupted purges via cleanup. Unreferenced files left by rolled-back writes remain inaccessible until cleanup. P12 owns scheduling, operation validation and renderer integration.
+Use parameterized pg queries and transactional SQL migrations for the store instead of the proposed ORM. A revision doubles as the durable queue entry, keeping claims and publication in one row. Workers use SKIP LOCKED, renewable 60-second lease tokens and at most three attempts. Only a live lease can publish a document and preview together. Store SHA-256 hashes of opaque credentials and artifacts. Session access expires 14 days after creation. Revoke before purging the private directory and cascaded records. Retry interrupted purges via cleanup. Unreferenced files left by rolled-back writes remain inaccessible until cleanup. P12 owns scheduling, operation validation and renderer integration.
 
 ## D05 — DOCX package boundary, 2026-12-17
 
@@ -118,6 +118,8 @@ Apply common settings, body defaults on non-header rows, first-column properties
 ## D07 — Analysis session and provider boundary, 2026-12-17
 
 Use separate structure and requirements requests with no tools. The server supplies provenance and resolves model-proposed roles and values through strict local schemas. Reject missing or duplicate assignments and out-of-chunk IDs. Every requirement segment needs a proposal or warning. The OpenAI adapter uses the [Responses structured outputs interface](https://developers.openai.com/api/docs/guides/structured-outputs) with store disabled. See [provider data controls](https://developers.openai.com/api/docs/guides/your-data) before deployment. Model and key are server configuration. Live compatibility remains unverified.
+
+For failed analysis, propagate a typed failure through the cache and persist only a fixed description and stage. Never forward provider messages, headers or validation errors. Prefer specific OpenAI error codes over broad quota types. Keep retries manual to avoid spending the remaining attempts on unresolved billing failures.
 
 One AnalysisSession per authorized session caches up to 32 promises per task, including concurrent work. Versioned keys cover document previews or requirement inputs separately. Local corrections and overrides are reapplied after retrieval. Clear caches on session disposal. D11 describes the durable worker integration. No cross-session cache. Limit structure previews to 256 characters, neighboring context to 120 per side, chunk contents to 64 blocks and 24,000 serialized block bytes, and each task to 320 chunks. The adapter limits each request and response to 512 KiB, requests at most 8192 output tokens and defaults to a 30-second timeout per request. Whole-job time and cost limits still need enforcement.
 
@@ -165,7 +167,7 @@ Validate a request for a supported preset against the provider's source segment.
 
 Use a React client in apps/web, bundled with Vite from the root workspace. Proxy same-origin /api/ requests to the loopback API. Keep the anonymous bearer token and provider label in sessionStorage for reload within the tab. Avoid persistent browser storage of document data and credentials in URLs. A page reload during incomplete file transfer discards the partial session. Reconnect to an accepted job by reading the session pointer. Poll outstanding jobs and keep the last successful result available. A transient submission retry uses the same UUID and body.
 
-Fetch PDFs as authenticated bytes. Lazy-load PDF.js and its bundled worker, render the selected page to a bounded canvas and release the old PDF on a switch. Fetch the editable file only for the current result. The preview switch compares original and formatted pages without exposing a PDF download control.
+Fetch PDFs as authenticated bytes. Lazy-load PDF.js and its bundled worker, render the selected page to a bounded canvas and release the old PDF on a switch. Fetch the editable file only for the current result. The preview switch compares original and formatted pages with PDF delivery added in D17.
 
 Run the demo and browser test with a temporary PostgreSQL cluster, scripted test provider and real worker and renderer. The launcher lives under tests so the server and production web bundle have no test provider selector or sample document route. Use dedicated databases per provider and avoid switching workers on an existing queue. The persistent offline launcher remains conservative.
 
@@ -177,14 +179,26 @@ Serve the landing page and application at `https://formatmywork.com/`. Route `/a
 
 Supersedes D13's tab-only recovery for accepted jobs. Use the first accepted revision UUID in `?job=` as a stable reference through adjustments and Undo. Keep filenames and credentials out of the URL. A bookmark opens the current session state, with no access to discarded results.
 
-Keep incomplete uploads in tab storage. On initial submission the API issues a 24-hour HttpOnly, SameSite=Strict cookie scoped to that job's resume endpoint. A same-origin POST with a custom header exchanges the cookie for the existing bearer after session authorization. Server expiry and deletion override cookie lifetime. This allows new tabs without placing tokens in local storage or making the link transferable. Anyone using the same browser profile with the bookmark can resume. Clearing cookies loses access. P14 must forward HTTPS protocol information so the API sets Secure.
+Keep incomplete uploads in tab storage. On initial submission the API issues a 14-day HttpOnly, SameSite=Strict cookie scoped to that job's resume endpoint. A same-origin POST with a custom header exchanges the cookie for the existing bearer after session authorization. Server expiry and deletion override cookie lifetime. This allows new tabs without placing tokens in local storage or making the link transferable. Anyone using the same browser profile with the bookmark can resume. Clearing cookies loses access. P14 must forward HTTPS protocol information so the API sets Secure.
 
 Read the validated original filename from the authorized session. Send the suffixed Unicode filename in Content-Disposition so the browser's blob download and direct API download agree.
 
 ## D16 — AI usage and limits, 2026-12-18
 
-Count provider requests independently of the successful change counter. The OpenAI adapter reports bounded token metadata before decoding model output. Each outgoing attempt gets a committed row first. An interrupted or unpriced call stays unknown. The ledger records the configured model and price snapshot. Multiply uncached input, cached input and output separately by integer nanodollars per token. Include failed, retried and discarded work. Even a failed document can incur costs. Local steps, offline work and application cache hits have zero AI cost.
+Count provider requests independently of the successful change counter. The OpenAI adapter reports bounded token metadata before decoding model output. Each outgoing attempt gets a committed row first. An interrupted or unpriced call stays unknown. The ledger records the configured model and price snapshot. Migration 005 records cache writes separately. Subtract cache reads and writes from input, then multiply ordinary input, reads, writes and output by their respective integer nanodollar rates. Reserve at the higher of the ordinary and write rates. Use the ordinary rate for models without a distinct write price. Include failed, retried and discarded work. Even a failed document can incur costs. Local steps, offline work and application cache hits have zero AI cost.
 
 Use a short PostgreSQL advisory lock across workers for checking revision, document and UTC-day limits and reserving funds. A post-call check alone could allow concurrent overspending. Release the estimate on settlement using reported usage. Missing usage retains the conservative reservation. An unpriced call blocks later capped work within its scope. Budgets cover estimated spending since metering began. See README for rate sources and limitations.
 
 Migration 004 cascades revision details on cleanup and detaches the anonymous per-session daily counters. No text, filename, credential, prompt or provider response belongs in the ledger. An in-flight settlement can still update anonymous counters after deletion. The admin endpoint accepts a separate operator key, never a student credential. Lookup by any live revision UUID returns only usage metadata from that document, including prior branches. The 30-day view averages by active session because no account identity exists. The key is memory-only in the SPA. Route /usage to the SPA and protect API headers during P14 deployment.
+
+## D17 — Corrections and PDF delivery, 2026-12-18
+
+Migration 006 changes only the default for new sessions to 336 hours. Existing deadlines remain binding. The session endpoint supplies the authoritative timestamp. Neither a bookmark cookie nor a new revision extends access. Check the ten-request cap inside the session lock after idempotency lookup. Count only successful child publications and retain the cumulative count on Undo.
+
+Use the authenticated formatted preview bytes for PDF delivery even while viewing the original. A second conversion could change pagination. Draw the watermark on each browser canvas after rendering. This is a visual label, not access control. Never stamp either downloaded file. Warn about Word and PDF font and pagination differences.
+
+## D18 — Explicit APA 7 shorthand and planned contents generation
+
+Recognize `apa7` or `APA 7` as the sole nonempty student note, case-insensitively. Record the note source and feed the same preset expansion used by validated provider requests. Leave guides and contextual text to normal analysis. This avoids a separate test-only formatting path. Structure analysis still runs for a new manuscript. Offline test mode relies on native heading styles and the existing protection and header checks for table borders.
+
+P13j will require a typed insert operation for a missing TOC, distinct from refreshing an existing field. Authorize only the generated field and derived contents in preservation checks. Keep the original text invariant and avoid guessing at manual contents or ambiguous placement. Verify the rendered pages before delivery and test refresh in desktop Word.

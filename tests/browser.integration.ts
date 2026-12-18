@@ -1,3 +1,4 @@
+import { AnalysisFailure } from "@academy/intelligence"
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
@@ -33,12 +34,14 @@ function verifyDocument(bytes:Uint8Array,size:number,minimal:boolean,italic=fals
 }
 
 test("T09 browser journey with real previews, changes, Undo and current-only downloads", async t=>{
+  let deny = false
   const provider = scriptedProvider()
   const usageKey = "synthetic-usage-key-for-browser-testing"
   const api = await localServer({
     model:"gpt-5-mini",version:"synthetic-meter",
     async analyze(request,meter) {
       await meter!.beforeRequest("gpt-5-mini",1000,8192)
+      if (deny) throw new AnalysisFailure("billing")
       meter!.usage({input:100,cached:40,output:12})
       return provider.analyze(request)
     },
@@ -55,7 +58,7 @@ test("T09 browser journey with real previews, changes, Undo and current-only dow
     const errors:string[] = []
     page.on("pageerror",error=>errors.push(error.message))
     const button = (name:string)=>page.getByRole("button",{name,exact:true})
-    const count = (n:number)=>page.getByText("Changes: "+n,{exact:true}).waitFor({timeout:60_000})
+    const count = (n:number)=>page.getByText("Corrections applied: "+n+"/10",{exact:true}).waitFor({timeout:60_000})
     const canvas = (label:string)=>page.locator('canvas[aria-label="'+label+'"]')
     const visible = (text:string)=>page.getByText(text).first().waitFor()
     async function screenshots(view:string) {
@@ -138,6 +141,8 @@ test("T09 browser journey with real previews, changes, Undo and current-only dow
     assert.ok(await button("Undo").isDisabled())
     const structure = provider.calls.structure
     assert.ok(structure>0)
+    const expires = await page.locator("time").getAttribute("datetime")
+    assert.ok(expires && Math.abs(Date.parse(expires)-Date.now()-14*86400000)<120000)
     const initial = await download(14,false)
     await button("Next page").click()
     const formatted = canvas("Formatted page 2")
@@ -145,6 +150,13 @@ test("T09 browser journey with real previews, changes, Undo and current-only dow
     await screenshots("result")
     const pixels = sha(await formatted.screenshot())
     await button("Original").click()
+    const [pdf,response] = await Promise.all([
+      page.waitForEvent("download"),
+      page.waitForResponse(r=>r.url().endsWith("/preview")),
+      button("Download PDF").click(),
+    ])
+    assert.equal(pdf.suggestedFilename(),"Próba_formatMyWork.pdf")
+    assert.equal(sha(await readFile(await pdf.path())),sha(await response.body()))
     const original = canvas("Original page 2")
     assert.notEqual(sha(await original.screenshot()),pixels)
     const width = (await original.boundingBox())!.width
@@ -170,7 +182,7 @@ test("T09 browser journey with real previews, changes, Undo and current-only dow
     const reopened = await context.newPage()
     await reopened.goto(bookmark)
     await reopened.getByRole("heading",{name:"Próba.docx"}).waitFor()
-    await reopened.getByText("Changes: 2").waitFor()
+    await reopened.getByText("Corrections applied: 2/10").waitFor()
     await reopened.close()
     await visible("12 pt")
     await visible("Minimal")
@@ -208,6 +220,9 @@ test("T09 browser journey with real previews, changes, Undo and current-only dow
     assert.ok(!admin.url().includes(usageKey))
     await admin.setViewportSize({width:390,height:844})
     assert.ok(await admin.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+    await change("apa7",4)
+    await visible("APA 7 · v1")
+    await download(14,true)
     page.once("dialog",dialog=>dialog.accept())
     await button("Delete session").click()
     await page.waitForURL(web.resolvedUrls!.local[0]!)
@@ -231,6 +246,19 @@ test("T09 browser journey with real previews, changes, Undo and current-only dow
     await page.getByLabel("Guidelines").setInputFiles(invalid)
     await button("Format document").click()
     for (const guide of invalid) await page.getByRole("alert").filter({hasText:guide.name}).first().waitFor()
+    deny = true
+    await page.reload()
+    await page.getByLabel("Manuscript").setInputFiles(file("Retry.docx",fixture("AB")))
+    await page.getByLabel("Instructions",{exact:true}).fill("12 pt body")
+    await button("Format document").click()
+    await visible("Check the project’s billing")
+    await visible("retry without uploading again")
+    assert.equal(await page.getByText("Delete this session to start over").count(),0)
+    const retryUrl = page.url()
+    deny = false
+    await button("Retry").click()
+    await count(0)
+    assert.equal(page.url(),retryUrl)
     assert.deepEqual(errors,[])
   } finally {
     await browser.close()

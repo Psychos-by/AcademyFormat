@@ -2,7 +2,7 @@
 
 **Your words, formatted for submission.**
 
-Format My Work helps students apply formatting guidelines to Word documents, compare the result with the original and download an editable DOCX. The planned public domain is `formatmywork.com`. The repository, package names and local database retain their existing technical names.
+Format My Work helps students apply formatting guidelines to Word documents, compare the result with the original and download an editable DOCX and a PDF. The planned public domain is `formatmywork.com`. The repository, package names and local database retain their existing technical names.
 
 The workspace includes a React client, local API, worker, DOCX formatter and preview renderer. See the [living implementation plan](docs/PLAN.md) for what works today, where to resume and the latest verification results.
 
@@ -45,7 +45,9 @@ Open [the demo](http://127.0.0.1:5178/) in a fresh tab. This starts the browser 
 4. Cancel **Undo**, then confirm it. Reload the tab. Expect 12 pt with minimal borders and two changes. Request `Italic captions` to reach three.
 5. Use **Delete session** to start over. Ctrl+C stops the demo and removes its temporary database and session files. Generated sample inputs remain in the ignored directory.
 
-The demo recognizes these scripted instructions and specific blocks in the sample. Arbitrary instructions need live processing. The demo and the persistent development server below are separate. Bookmark the URL once processing starts. Open it in another tab of the same browser profile to see the latest result. Clearing cookies, deleting the session or stopping the temporary demo invalidates access. A download of `Thesis.docx` is named `Thesis_formatMyWork.docx`. Server sessions expire after 24 hours, with cleanup while the worker runs.
+To test APA 7, upload the demo manuscript and type `apa7` in **Instructions** with no guides, or enter it in **Request changes** on an existing result. Check the APA 7 source in the summary, centered bold level-one headings and minimal table borders in the DOCX. The verified subset covers heading levels 1–3 and eligible tables. It does not convert citations or create a table of contents.
+
+The demo recognizes these scripted instructions and specific blocks in the sample. Arbitrary instructions need live processing. The demo and the persistent development server below are separate. Bookmark the URL once processing starts. Open it in another tab of the same browser profile to see the latest result. Clearing cookies, deleting the session or stopping the temporary demo invalidates access. A download of `Thesis.docx` is named `Thesis_formatMyWork.docx`. Download PDF saves the current formatted render without the preview watermark. Check fonts and pagination against Word before submission. Each session allows ten successful follow-up requests. Undo does not replenish them. New sessions expire 14 days after creation, with cleanup while the worker runs. The result shows the local deadline. Earlier sessions retain their original expiry.
 
 ### Browser checks
 
@@ -98,7 +100,7 @@ The server applies migrations, listens on `127.0.0.1:3000` and runs one backgrou
 
 In a second terminal run `pnpm dev:web` and open [the development client](http://127.0.0.1:5173/). When overriding `PORT`, set it in both terminals so the Vite proxy reaches the API. Keep the web server and database local.
 
-Default offline mode marks roles unknown and instructions unsupported and returns an unchanged initial result with warnings. The HTTP tests use a scripted provider to exercise changes without network calls. Live processing requires explicit `ACADEMY_PROVIDER=openai`, `OPENAI_API_KEY` and `OPENAI_MODEL` in the server environment. That mode sends structure previews, requirements and conflicting candidate rules to OpenAI. Use synthetic data for local work. For a live test use a separate dedicated database, a new tab and an API terminal with the key and a compatible Responses model ID already exported. Keep the provider fixed for the lifetime of the database and sessions. Avoid putting secrets in Vite variables or source files. The server reads the process environment directly.
+Default offline mode recognizes native Heading1–3 styles and table candidates for the standalone `apa7` test. Protected tables and those without confirmed headers are skipped. Other instruction text remains unsupported offline. The HTTP tests use a scripted provider to exercise changes without network calls. Live processing requires explicit `ACADEMY_PROVIDER=openai`, `OPENAI_API_KEY` and `OPENAI_MODEL` in the server environment. That mode sends structure previews, requirements and conflicting candidate rules to OpenAI. Use synthetic data for local work. For a live test use a separate dedicated database, a new tab and an API terminal with the key and a compatible Responses model ID already exported. Keep the provider fixed for the lifetime of the database and sessions. Avoid putting secrets in Vite variables or source files. The server reads the process environment directly.
 
 ```sh
 # API terminal only, after setting DATABASE_URL, OPENAI_API_KEY and OPENAI_MODEL
@@ -107,11 +109,13 @@ ACADEMY_PROVIDER=openai pnpm dev:api
 
 Confirm the client shows **OpenAI** before uploading. Live calls may incur charges and remain unverified until P15.
 
+If OpenAI analysis fails, keep the session open. Check the [API billing balance](https://platform.openai.com/settings/organization/billing/overview) for exhausted credits or the applicable organization, project or key limit for spending errors. Wait for temporary rate limits to clear. See [OpenAI error codes](https://developers.openai.com/api/docs/guides/error-codes). After resolving the issue, use **Retry** on the same job. Each revision has three attempts total. Live retries can incur charges.
+
 Run `pnpm test:api` for the HTTP integration test with native PostgreSQL tools and LibreOffice. It creates a separate temporary cluster, uses loopback HTTP and synthetic fixtures, and requires no API key or running database. See [API usage and checks](docs/evidence/P13a.md).
 
 ## Internal AI usage dashboard
 
-Migration 004 runs at API startup. Stop older workers before upgrading. Usage recording is automatic. To enable the dashboard API, configure a separate random `ACADEMY_USAGE_KEY` (32–128 URL-safe letters, digits, underscores or hyphens) in the API environment. Never reuse an OpenAI key. For a local macOS demo, the following copies a fresh dashboard key to the clipboard without printing it.
+Migrations through 006 run at API startup. Stop older workers before upgrading. Usage recording is automatic. To enable the dashboard API, configure a separate random `ACADEMY_USAGE_KEY` (32–128 URL-safe letters, digits, underscores or hyphens) in the API environment. Never reuse an OpenAI key. For a local macOS demo, the following copies a fresh dashboard key to the clipboard without printing it.
 
 ```sh
 export ACADEMY_USAGE_KEY="$(openssl rand -hex 32)"
@@ -123,15 +127,17 @@ Open [demo usage](http://127.0.0.1:5178/usage) and paste the key. For the persis
 
 - Leave Job ID empty for active days in the past 30 UTC days. Each document session with worker activity counts once per day, including offline work. There are no customer accounts.
 - Copy the UUID after `?job=` in the document bookmark or enter a revision UUID. Select **View usage** to load or refresh. Expand a revision to see each attempt, chunk, outcome, model, price version and local step. Document totals include failed and undone work. **Clear** removes the report and key from the page.
-- Deleted or expired sessions lose detailed lookup. Anonymous daily totals remain. Earlier calls cannot be backfilled. A dash means no token data. Unknown costs are excluded from numeric subtotals. Local reuse costs zero. Provider cached tokens are included in input and charged at the cached rate.
+- Deleted or expired sessions lose detailed lookup. Anonymous daily totals remain. Earlier calls cannot be backfilled. A dash means no token data. Unknown costs are excluded from numeric subtotals. Local reuse costs zero. Cache reads and writes are included in input and priced separately.
 - The API accepts `POST /api/admin/usage` with a bearer key and JSON `{}` or `{"jobId":"<uuid>"}`. Cost and reserved amounts are integer billionths of a US dollar. The key stays out of URLs and browser storage. The endpoint is disabled without a key.
 
-Standard text prices are a dated snapshot in [pricing.ts](packages/server/src/pricing.ts) from OpenAI model cards for [4o](https://developers.openai.com/api/docs/models/gpt-4o), [4o mini](https://developers.openai.com/api/docs/models/gpt-4o-mini), [4.1](https://developers.openai.com/api/docs/models/gpt-4.1), [4.1 mini](https://developers.openai.com/api/docs/models/gpt-4.1-mini), [5](https://developers.openai.com/api/docs/models/gpt-5), [5 mini](https://developers.openai.com/api/docs/models/gpt-5-mini), [5 nano](https://developers.openai.com/api/docs/models/gpt-5-nano), [5.2](https://developers.openai.com/api/docs/models/gpt-5.2), [5.4](https://developers.openai.com/api/docs/models/gpt-5.4), [5.4 mini](https://developers.openai.com/api/docs/models/gpt-5.4-mini) and [5.4 nano](https://developers.openai.com/api/docs/models/gpt-5.4-nano). Match the configured model ID exactly. For new models, dated IDs or changed rates, set a versioned override with USD per million tokens, up to three decimals. The following illustrates configuration for gpt-5-mini.
+Standard text prices are a dated snapshot in [pricing.ts](packages/server/src/pricing.ts) from OpenAI model cards for [4o](https://developers.openai.com/api/docs/models/gpt-4o), [4o mini](https://developers.openai.com/api/docs/models/gpt-4o-mini), [4.1](https://developers.openai.com/api/docs/models/gpt-4.1), [4.1 mini](https://developers.openai.com/api/docs/models/gpt-4.1-mini), [5](https://developers.openai.com/api/docs/models/gpt-5), [5 mini](https://developers.openai.com/api/docs/models/gpt-5-mini), [5 nano](https://developers.openai.com/api/docs/models/gpt-5-nano), [5.2](https://developers.openai.com/api/docs/models/gpt-5.2), [5.4](https://developers.openai.com/api/docs/models/gpt-5.4), [5.4 mini](https://developers.openai.com/api/docs/models/gpt-5.4-mini), [5.4 nano](https://developers.openai.com/api/docs/models/gpt-5.4-nano) and [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna). Match the configured model ID exactly. For new models, dated IDs or changed rates, set a versioned override with USD per million tokens, up to three decimals. The following illustrates configuration for gpt-5-mini.
 
 ```sh
 export ACADEMY_PRICING='{"model":"gpt-5-mini","version":"standard-2026-12-18","input":0.25,"cached":0.025,"output":2}'
 ```
 
-Optional `ACADEMY_REVISION_USD`, `ACADEMY_DOCUMENT_USD` and `ACADEMY_DAILY_USD` set independent estimated spending limits in dollars. Omit for unlimited. Apply identical settings to all workers and restart after changes. A request reserves its serialized byte count plus 1024 as estimated full-price input tokens and the maximum output allowance. This can reject calls that would have fit. Missing usage keeps the reservation. Unpriced models show unknown cost and require explicit pricing to start with limits. Estimates exclude tier changes, special context rates, add-ons, taxes and discounts. Reconcile with the provider before using for billing.
+For `OPENAI_MODEL=gpt-6-luna`, leave `ACADEMY_PRICING` unset to use standard rates per million tokens of $0.10 input, $0.01 cache reads, $0.125 default 30-minute cache writes and $0.50 output. The optional override field `write` replaces the built-in cache-write rate. Each input token is charged once under [OpenAI prompt caching](https://developers.openai.com/api/docs/guides/prompt-caching). The app uses the default cache lifetime. Earlier calls retain their original estimates.
+
+Optional `ACADEMY_REVISION_USD`, `ACADEMY_DOCUMENT_USD` and `ACADEMY_DAILY_USD` set independent estimated spending limits in dollars. Omit for unlimited. Apply identical settings to all workers and restart after changes. A request reserves its serialized byte count plus 1024 as estimated input tokens at the higher of the ordinary and cache-write rates and the maximum output allowance. This can reject calls that would have fit. Missing usage keeps the reservation. Unpriced models show unknown cost and require explicit pricing to start with limits. Estimates exclude tier changes, special context rates, add-ons, taxes and discounts. Reconcile with the provider before using for billing.
 
 Run `node --test tests/usage.integration.ts` with local PostgreSQL and LibreOffice and `pnpm test:browser` with Chromium. Both use synthetic usage without contacting OpenAI.

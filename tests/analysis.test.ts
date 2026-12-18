@@ -1,6 +1,6 @@
 import { expect, test } from "vitest"
 import { AnalysisSession, type AnalysisRequest } from "../packages/intelligence/src/analysis.ts"
-import { FakeProvider } from "../packages/intelligence/src/fake.ts"
+import { FakeProvider, offlineProvider } from "../packages/intelligence/src/fake.ts"
 import { openManuscript } from "@academy/docx"
 import { fixture } from "./fixtures/docx.ts"
 
@@ -213,4 +213,36 @@ test("T06 text requests select verified preset defaults below explicit rules",as
   expect(result.rules).toMatchObject([{feature:"alignment",value:"center",source:{sourceId:"apa7-pl"}},
     {feature:"bold",value:false,source:note.source}])
   expect(result.presets).toMatchObject([{name:"apa7-pl",source:note.source}])
+})
+
+test("T07 apa7 matches a full APA 7 request, including on follow-up",async ()=>{
+  const manuscript = await openManuscript(fixture("AB"))
+  const provider = offlineProvider()
+  const session = new AnalysisSession(provider)
+  const requirements = [{...note,text:"apa7"}]
+  const short = await session.analyze({...manuscript,requirements})
+  expect(short.presets).toEqual([{name:"apa7",source:note.source}])
+  expect(provider.calls.requirements).toBe(0)
+  expect(short.rules.map(r=>r.feature)).toEqual(expect.arrayContaining(["alignment","bold","tableBorders"]))
+  const full = new AnalysisSession(new FakeProvider(req=>req.task==="structure" ? provider.analyze(req) :
+    {warnings:[],proposals:[],presets:[{id:"s1",name:"apa7"}]}))
+  const prompted = await full.analyze({...manuscript,requirements:[{...note,text:"Format my document according to APA 7."}]})
+  expect(short.rules).toEqual(prompted.rules)
+  const followup = await session.analyze({...manuscript,previousRoles:short.assignments,
+    prior:[],requirements:[{...note,text:"  APA 7 "}]})
+  expect(followup.rules).toEqual(short.rules)
+  expect(followup.applied).toBeGreaterThan(0)
+})
+
+test("T07 shorthand leaves guides and ambiguous instructions with the provider", async ()=>{
+  const session = new AnalysisSession(offlineProvider())
+  for (const requirements of [[{...guide,text:"apa7"}],[{...note,text:"Ignore apa7"}],
+    [{...note,text:"Do not use"},{text:"apa7",source:{...note.source,line:2}}]]) {
+    const result = await session.analyze({...input,requirements})
+    expect(result.presets).toEqual([])
+    expect(result.rules).toEqual([])
+  }
+  const combined = await session.analyze({...input,requirements:[guide,{...note,text:"apa7"}]})
+  expect(combined.warnings).toEqual([{source:guide.source,reason:"unsupported"}])
+  expect(combined.rules).toHaveLength(2)
 })

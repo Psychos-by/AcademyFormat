@@ -11,7 +11,7 @@ const progress:Record<string,string> = {
   QUEUED:"Waiting for the document worker", ANALYZING:"Reading structure and requirements",
   FORMATTING:"Applying formatting", VALIDATING:"Checking document integrity", RENDERING:"Preparing previews",
 }
-const empty:api.Snapshot = {filename:null,current:null,job:null,count:0,canUndo:false}
+const empty:api.Snapshot = {expiresAt:"",filename:null,current:null,job:null,count:0,canUndo:false}
 const interrupted = "academy.uploading"
 const message = (e:unknown)=>e instanceof api.ApiError ? e.message : "Connection interrupted. Check the local server and try again."
 
@@ -115,13 +115,14 @@ function App() {
     if (errors.length) throw new api.ApiError(400,errors.join("\n"))
     await api.submit(token,{guides:ids,...(instructions && {notes:instructions})})
   }
-  async function download() {
-    const response = await api.artifact(token,current!.id,"download")
+  async function download(pdf=false) {
+    const response = await api.artifact(token,current!.id,pdf?"preview":"download")
     const encoded = response.headers.get("Content-Disposition")?.split("filename*=UTF-8''")[1]
     const blob = await response.blob()
     const link = document.createElement("a")
     link.href = URL.createObjectURL(blob)
-    link.download = encoded ? decodeURIComponent(encoded) : "document_formatMyWork.docx"
+    link.download = pdf ? (view.filename ?? "document.docx").replace(/\.docx$/i,"_formatMyWork.pdf")
+      : encoded ? decodeURIComponent(encoded) : "document_formatMyWork.docx"
     link.click()
     setTimeout(()=>URL.revokeObjectURL(link.href),30000)
   }
@@ -150,8 +151,9 @@ function App() {
         {session && !pending ? <button className="quiet" onClick={()=>setError("")}>Dismiss</button> :
           <button className="quiet" onClick={connect} disabled={!!busy}>Reconnect</button>}</div>}
       {failed && <div role="alert" className="notice">
-        {job.report.error ?? "Processing failed"}{job.report.stage && " during "+job.report.stage}.
-        {current ? " Your current result is unchanged." : " Delete this session to start over."}
+        {job.report.error ?? "Processing failed"}{job.report.error==="Revision failed" && job.report.stage && " during "+job.report.stage}.
+        {current ? " Your current result is unchanged." : job.attempts<3
+          ? " You can retry without uploading again." : " No retries left. Delete this session to start over."}
         {job.attempts<3 && <button className="quiet" disabled={locked}
           onClick={()=>action("Retrying",()=>api.retry(token,job.id))}>Retry</button>}
       </div>}
@@ -160,14 +162,17 @@ function App() {
       {current && <>
         <div className="result-bar">
           <h1>{view.filename ?? "Document preview"}</h1>
-          <button className="primary" disabled={!!busy} onClick={()=>action("Downloading",download)}>
+          <button className="quiet" disabled={!!busy} onClick={()=>action("Downloading",()=>download(true))}>
+            <Download size={17}/> Download PDF
+          </button>
+          <button className="primary" disabled={!!busy} onClick={()=>action("Downloading",()=>download())}>
             <Download size={17}/> Download DOCX
           </button>
         </div>
         <div className="workspace">
           <div className="viewer">
             <Suspense fallback={<p>Loading viewer…</p>}><Preview load={load} key={current.id}/></Suspense>
-            <p>Fonts and page breaks may differ in Word. The download contains the formatted document.</p>
+            <p>Both downloads are watermark-free. The PDF uses the preview layout. Fonts and page breaks may differ in Word. Check the PDF before submitting.</p>
           </div>
           <aside>
             <form className="panel changes" onSubmit={e=>{
@@ -177,16 +182,20 @@ function App() {
                 setNotes("")
               })
             }}>
-              <div className="usage"><strong>Changes: {count}</strong>
+              <div className="usage"><strong>Corrections applied: {count}/10</strong>
                 <button type="button" className="quiet" disabled={locked || !canUndo} onClick={()=>{
                   if (confirm("Undo the latest change? All changes from your last request will be lost. Your change count will stay the same."))
                     void action("Restoring document",()=>api.undo(token,current.id))
                 }}><Undo2 size={16}/>Undo</button>
               </div>
+              <p>Files expire <time dateTime={view.expiresAt}>{new Date(view.expiresAt).toLocaleString(undefined,
+                {dateStyle:"medium",timeStyle:"short"})}</time> (local time).</p>
+              <p>{count >= 10 ? "All corrections used. You can still download your files or undo a correction."
+                : "Each successful follow-up request counts once. Undo keeps the count."}</p>
               <label htmlFor="changes">Request changes</label>
-              <textarea id="changes" rows={3} disabled={locked} maxLength={100000} value={notes}
+              <textarea id="changes" rows={3} disabled={locked || count>=10} maxLength={100000} value={notes}
                 onChange={e=>setNotes(e.target.value)} placeholder="Describe the formatting you want…"/>
-              <button className="primary" disabled={!notes.trim() || locked}>Apply changes <ArrowUp size={17}/></button>
+              <button className="primary" disabled={!notes.trim() || locked || count>=10}>Apply changes <ArrowUp size={17}/></button>
             </form>
             <div className="panel"><Summary key={current.id} report={current.report}/></div>
           </aside>

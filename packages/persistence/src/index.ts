@@ -77,7 +77,7 @@ export class Store {
   }
 
   async migrate() {
-    const migrations = await Promise.all(["001","002","003","004"].map(version =>
+    const migrations = await Promise.all(["001","002","003","004","005","006"].map(version =>
       readFile(new URL("../migrations/"+version+".sql", import.meta.url), "utf8")))
     await this.#transaction(async db => {
       await db.query("SELECT pg_advisory_xact_lock(780015)")
@@ -147,10 +147,11 @@ export class Store {
         }
       }
       const available = await db.query(`
-        SELECT 1 FROM sessions s LEFT JOIN revisions j ON j.id=s.job_id
+        SELECT s.change_count FROM sessions s LEFT JOIN revisions j ON j.id=s.job_id
         WHERE s.id=$1 AND current_id IS NOT DISTINCT FROM $2::uuid
           AND (job_id IS NULL OR j.state='FAILED')`,[owner,parent])
       if (!available.rowCount) throw Error("Conflict")
+      if (parent && available.rows[0].change_count >= 10) throw Error("Correction limit")
       const guides = await this.#guides(db,owner,parsed.guides)
       const names = parsed.request?.filenames
       if (names && (names.length !== guides.length || guides.some((name,i) => names[i] !== name))) {
@@ -199,7 +200,7 @@ export class Store {
   async status(credential:string) {
     return required((await this.#db.query(`
       SELECT (SELECT filename FROM artifacts WHERE session_id=s.id AND kind='original') AS filename,
-        current_id AS "currentId",job_id AS "jobId",change_count AS "changeCount",
+        s.expires_at AS "expiresAt",current_id AS "currentId",job_id AS "jobId",change_count AS "changeCount",
         (r.parent_id IS NOT NULL AND (job_id IS NULL OR j.state='FAILED')) AS "canUndo"
       FROM sessions s LEFT JOIN revisions r ON r.id=current_id LEFT JOIN revisions j ON j.id=job_id
       WHERE credential_hash=$1 AND ${live}`,[hash(credential)])).rows[0])
