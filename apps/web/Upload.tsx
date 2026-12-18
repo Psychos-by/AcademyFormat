@@ -39,7 +39,7 @@ export function Upload({live,disabled,start}:{
     e.preventDefault()
     if (docs[0]) start(docs[0],guides,notes.trim())
   }}>
-    <h1>Format your manuscript</h1>
+    <h1>Format your thesis or paper</h1>
     <p>Upload your Word document and add guidelines, written instructions, or both.</p>
     <fieldset className="panel" disabled={disabled}>
       <div className="files">

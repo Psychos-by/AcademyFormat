@@ -168,3 +168,7 @@ Use a React client in apps/web, bundled with Vite from the root workspace. Proxy
 Fetch PDFs as authenticated bytes. Lazy-load PDF.js and its bundled worker, render the selected page to a bounded canvas and release the old PDF on a switch. Fetch the editable file only for the current result. The preview switch compares original and formatted pages without exposing a PDF download control.
 
 Run the demo and browser test with a temporary PostgreSQL cluster, scripted test provider and real worker and renderer. The launcher lives under tests so the server and production web bundle have no test provider selector or sample document route. Use dedicated databases per provider and avoid switching workers on an existing queue. The persistent offline launcher remains conservative.
+
+## D14 — Format My Work public addresses, 2026-12-18
+
+Serve the landing page and application at `https://formatmywork.com/`. Route `/api` to the backend on the same origin so the browser can keep its existing relative URLs. Redirect `www.formatmywork.com` to `https://formatmywork.com`, preserving the path and query. Use `support@formatmywork.com` for customer support once the mailbox is configured and tested.

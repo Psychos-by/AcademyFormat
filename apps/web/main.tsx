@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import { createRoot } from "react-dom/client"
-import { BookOpenText, Download, LoaderCircle, Trash2, Undo2, ArrowUp } from "lucide-react"
+import { Download, LoaderCircle, Trash2, Undo2, ArrowUp } from "lucide-react"
 import * as api from "./client.ts"
 import { Upload } from "./Upload.tsx"
 import { Summary } from "./Summary.tsx"
@@ -123,7 +123,7 @@ function App() {
   }
   const status = busy || (pending && (progress[job.state] ?? "Processing document"))
   return <>
-    <header className="top"><div className="brand"><BookOpenText size={23}/>AcademyFormat</div>
+    <header className="top"><div className="brand"><img src="/mark.svg" alt=""/>Format My Work</div>
       {session && <><span className="mode">{session.provider==="openai"?"OpenAI":"Offline"}</span>
         <button className="quiet" disabled={!!busy} onClick={clear}><Trash2 size={16}/>Delete session</button></>}
     </header>

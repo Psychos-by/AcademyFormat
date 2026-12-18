@@ -22,7 +22,7 @@ button:focus-visible, .drop:focus-within, textarea:focus { outline: 3px solid #a
   border-bottom: 1px solid var(--line);
 }
 .brand { font-size: 19px; font-weight: 700; letter-spacing: -.7px; margin-right: auto }
-.brand svg { box-sizing: content-box; background: var(--accent); padding: 7px; color: white; border-radius: 10px }
+.brand img { width: 37px; height: 37px }
 .mode { font-size: 12px; background: #eeeff6; color: #555b72; padding: 4px 11px; border-radius: 20px; font-weight: 600 }
 .primary,.quiet {
   border: none;
@@ -107,7 +107,7 @@ form .primary { width: 100% }
 @media (max-width: 640px) {
   .top { padding: 12px 4%; flex-wrap: wrap; gap: 4px }
   .brand { font-size: 16px; gap: 5px }
-  .brand svg { padding: 4px }
+  .brand img { width: 31px; height: 31px }
   .top .quiet { font-size: 12px; padding: 6px 2px }
   .mode { padding: 3px 6px }
   .files { grid-template-columns: minmax(0,1fr); gap: 16px }

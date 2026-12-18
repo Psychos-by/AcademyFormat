@@ -20,7 +20,7 @@ async function start() {
   try {
     await store.migrate()
     const address = await app.listen({host:"127.0.0.1",port:Number(process.env.PORT ?? 3000)})
-    console.log("AcademyFormat API",address,mode)
+    console.log("Format My Work API",address,mode)
     let cleanupAt = 0
     while (!stopping) {
       try {
@@ -40,6 +40,6 @@ async function start() {
   }
 }
 start().catch(()=>{
-  console.error("Cannot start AcademyFormat. Check PostgreSQL, port and provider configuration.")
+  console.error("Cannot start Format My Work. Check PostgreSQL, port and provider configuration.")
   process.exitCode = 1
 })

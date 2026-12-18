@@ -93,6 +93,10 @@ test("T09 browser journey with real previews, changes, Undo and current-only dow
 
     await page.goto(web.resolvedUrls!.local[0]!)
     await button("Format document").waitFor()
+    assert.equal(await page.title(),"Format My Work | Thesis and Paper Formatting for Word")
+    assert.equal(await page.locator('link[rel="canonical"]').getAttribute("href"),"https://formatmywork.com/")
+    await page.getByText("Format My Work",{exact:true}).waitFor()
+    await page.locator(".brand img").evaluate((img:HTMLImageElement)=>img.decode())
     await screenshots("upload")
     const file = (name:string,bytes:Uint8Array)=>({name,mimeType:"application/octet-stream",buffer:Buffer.from(bytes)})
     await page.getByLabel("Manuscript").setInputFiles(file("Próba.docx",fixture("AB")))

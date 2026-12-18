@@ -1,6 +1,8 @@
-# AcademyFormat
+# Format My Work
 
-AcademyFormat formats a student's existing Word document according to uploaded guidelines and notes. Students can inspect a preview, request changes in plain language and download an editable DOCX. Basic table formatting is a release requirement.
+**Your words, formatted for submission.**
+
+Format My Work helps students apply formatting guidelines to Word documents, compare the result with the original and download an editable DOCX. The planned public domain is `formatmywork.com`. The repository, package names and local database retain their existing technical names.
 
 The workspace includes a React client, local API, worker, DOCX formatter and preview renderer. See the [living implementation plan](docs/PLAN.md) for what works today, where to resume and the latest verification results.
 

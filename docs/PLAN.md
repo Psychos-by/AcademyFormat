@@ -1,4 +1,4 @@
-# AcademyFormat implementation tracker
+# Format My Work implementation tracker
 
 Read [agent instructions](../AGENTS.md), [scope](MVP.md), [contracts and decisions](ARCHITECTURE.md) and [test cases](ACCEPTANCE.md). This file is the authoritative progress record. Update it in the same change as implementation work.
 
@@ -7,10 +7,10 @@ Read [agent instructions](../AGENTS.md), [scope](MVP.md), [contracts and decisio
 | Field | Current value |
 |---|---|
 | Last update | 2026-12-18 |
-| Phase | P13 complete locally. P14 ready. |
-| Resume at | P14. Start with a Linux renderer isolation check and Compose configuration for the VPS. |
+| Phase | P13 and P13c complete locally. P14 ready for formatmywork.com. |
+| Resume at | P14. Start with a Linux renderer isolation check and Compose configuration for the VPS. Follow the approved public addresses in [D14](ARCHITECTURE.md#d14--format-my-work-public-addresses-2026-12-18). |
 | Next technical decision | Define the Linux worker sandbox, font set and network separation before trusting VPS previews. |
-| Last verification | [P13 evidence](evidence/P13.md). Local T06, T07, T09 and T11 passed. Use `pnpm demo` for scripted manual testing. |
+| Last verification | [P13 evidence](evidence/P13.md). Local T06, T07, T09 and T11 passed. T09 passed again with the Format My Work header and metadata. |
 | Blockers | None for starting P14. Arial substitution, synthetic chart fidelity, live provider, Word and Zotero remain release concerns. |
 | Working tree | Local demo uses temporary PostgreSQL. Stop old workers before applying migration 003 to persistent databases. |
 
@@ -37,6 +37,7 @@ Use TODO, ACTIVE, BLOCKED or DONE. A TODO row is ready when all dependencies are
 | P13 | DONE | P12 | Deliver P13a and P13b. Pass revised T06, T07, T09 and T11 locally. | [Local acceptance](evidence/P13.md), D13 |
 | P13a | DONE | P12 | Implement AI conflict resolution, scoped precedence, active result, confirmed Undo and persistent cumulative change count. Test API and recovery. | [API and recovery](evidence/P13a.md), D12 |
 | P13b | DONE | P13a | Build React upload, progress, read-only summary, original/formatted preview, text requests, count, Undo confirmation and download. Verify T09 in browser. | [Local acceptance](evidence/P13.md), D13 |
+| P13c | DONE | P13 | Prepare the public name and browser identity for formatmywork.com. Check the client build and browser journey. | apps/web, tests/browser.integration.ts, 2026-12-18 branding log |
 | P14 | TODO | P13 | Complete Docker Compose startup for the VPS, documented limits, isolation, expiry, provider disclosure and error handling. Build E, run automated T01–T11 from clean setup and link results. | — |
 | P15 | TODO | P14 | Verify release candidate. Run live synthetic OpenAI checks, desktop Word and Zotero checks, T01–T12, and document limitations. Fill release record below. No release with unverified required cases. | — |
 
@@ -176,3 +177,14 @@ Append a short entry for every working session. Keep the latest actionable state
 - Finalized apps/web, tests/{browser.integration,api.integration,demo,fixtures/local,fixtures/postgres,fixtures/provider}.ts, package.json, pnpm-lock.yaml, tsconfig.json, README.md, docs/{PLAN,ARCHITECTURE,evidence/P13}.md and D13. Kept the scripted provider outside the production server. The upload and result screenshots and generated inputs are ignored.
 - Ran `pnpm install --offline --frozen-lockfile --ignore-scripts && pnpm check && pnpm build:web && pnpm test:browser && pnpm test:api && node --test tests/persistence.integration.ts && pnpm test:preview`. Passed 150 unit, 1 Chromium, 1 HTTP, 9 persistence and 5 renderer checks. Reviewed the diff and ran `git diff --cached --check`. See [P13 evidence](evidence/P13.md) for local T06/T07/T09/T11 and warnings.
 - No deployment, live AI or desktop interoperability runs. These remain P14–P15 work. Next verify network and filesystem isolation for a Linux rendering job in P14.
+
+### 2026-12-18 — P13c branding complete
+
+- Applied Format My Work and the planned canonical origin https://formatmywork.com/ in apps/web/{index.html,main.tsx,Upload.tsx,style.css,public/mark.svg}. Updated README.md, docs/{MVP,PLAN}.md, server startup messages and tests/browser.integration.ts. Kept internal identifiers unchanged.
+- `pnpm check` passed strict typing and 150 tests. `pnpm build:web` passed with the existing icon library directive warnings. Native `pnpm test:browser` passed T09 including page title, canonical URL, name and icon. Reviewed the mobile screenshot and `git diff --check`. Skipped standalone API, renderer and persistence reruns because only branding and log text changed.
+- No DNS or hosting changes. P14 should verify deployment isolation and prepare HTTPS for formatmywork.com.
+
+### 2026-12-18 — Public addresses approved
+
+- Recorded the approved domain, API path, www redirect and support address in docs/ARCHITECTURE.md D14 and updated the P14 handoff in docs/PLAN.md. Reviewed the diff and ran `git diff --check`. Documentation only, so runtime tests were skipped.
+- DNS, HTTPS, routing and mail delivery remain unconfigured by this work. Next start P14 with the Linux renderer isolation check.

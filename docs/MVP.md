@@ -1,4 +1,4 @@
-# AcademyFormat MVP specification
+# Format My Work MVP specification
 
 ## Product boundary
 
