@@ -11,7 +11,7 @@ type Report = Record<string,unknown>
 const cacheKey = z.string().min(1).max(256)
 const filename = z.string().min(1).max(255).regex(/^[^\x00-\x1f/\\]+$/)
 const request = z.object({
-  notes:z.string().max(100_000), filenames:z.array(filename).max(20),
+  preset:z.enum(["apa7","apa7-pl"]).optional(), notes:z.string().max(100_000), filenames:z.array(filename).max(20),
 })
 // Explicit serialization ensures array values use JSON rather than PG array syntax.
 function json(value:unknown) {

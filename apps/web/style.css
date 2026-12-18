@@ -7,10 +7,10 @@
   --muted: #60677d;
 }
 * { box-sizing: border-box }
-button, textarea, input { font: inherit; color: inherit }
+button, textarea, input, select { font: inherit; color: inherit }
 button { cursor: pointer }
 button:disabled { cursor: default; opacity: .55 }
-button:focus-visible, .drop:focus-within, textarea:focus { outline: 3px solid #a8a3ff; outline-offset: 2px }
+button:focus-visible, .drop:focus-within, textarea:focus, select:focus { outline: 3px solid #a8a3ff; outline-offset: 2px }
 .top, .brand, .primary, .quiet, .usage, .notice, .result-bar, .file {
   display: flex;
   align-items: center;
@@ -73,7 +73,9 @@ small { color: var(--muted); margin-left: 9px }
 .drop b { color: var(--accent); font-size: 14px }
 .tile { display: grid; place-items: center; width: 42px; height: 42px; margin-bottom: 6px; border-radius: 12px; background: #eceaff; color: var(--accent) }
 .file { margin-top: 6px; font-size: 13px; overflow-wrap: anywhere; justify-content: space-between }
-textarea {
+#standard { background: white; margin-bottom: 6px }
+#standard-help { margin: 0 0 20px; font-size: 13px; color: var(--muted) }
+select, textarea {
   border-radius: 10px;
   border: 1px solid #cdd1de;
   padding: 13px;

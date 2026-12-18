@@ -151,7 +151,17 @@ function mergeChanges(prior:Rule[], changes:Rule[]) {
       const value = {...old.value}
       for (const scope of ["all","body","firstColumn","header"] as const) {
         const patch = change.value[scope]
-        if (patch) value[scope] = {...value[scope],...patch}
+        if (!patch) continue
+        if (scope==="all") {
+          for (const child of ["body","firstColumn","header"] as const) {
+            const inherited = value[child]
+            if (!inherited) continue
+            const remaining = Object.entries(inherited).filter(([field])=>!(field in patch))
+            if (remaining.length) value[child] = Object.fromEntries(remaining)
+            else delete value[child]
+          }
+        }
+        value[scope] = {...value[scope],...patch}
       }
       effective.set(key(change),Rule.parse({...change,value}))
     } else effective.set(key(change),change)
@@ -300,15 +310,23 @@ export class AnalysisSession {
       throw Error("Analysis limit exceeded")
     const origins = new Map<string,Rule>()
     const incomplete = new Set<Patch>()
-    const scoped = expandRoleRules(extracted.templates,blocks,assignments,{origins,patches,prior:input.prior,incomplete})
+    const names = new Set(extracted.presets.map(p=>p.name))
+    const standard = names.size>1 ? "custom" : extracted.presets[0]?.name ?? preset
+    if (names.size>1) extracted.warnings.push({source:extracted.presets[0]!.source,
+      reason:"Conflicting APA standards. No new standard applied."})
+    else if (preset!=="custom" && standard!==preset) extracted.warnings.push({source:extracted.presets[0]!.source,
+      reason:"The requested standard overrides the selected base."})
+    const defaults = presetRules(standard,blocks,assignments)
+    const key = (rule:Rule)=>rule.target+":"+rule.feature
+    // A follow-up asking for a base style must retain explicit settings.
+    const explicit = new Set(input.prior.filter(r=>r.source.kind!=="preset").map(key))
+    const base = defaults.rules.filter(r=>!explicit.has(key(r)))
+    const prior = [...base,...input.prior]
+    const scoped = expandRoleRules(extracted.templates,blocks,assignments,{origins,patches,prior,incomplete})
     for (const patch of incomplete) {
       extracted.warnings.push({source:patch.source,reason:"No complete prior setting for this target"})
     }
-    const names = new Set(extracted.presets.map(p=>p.name))
-    // Both verified subsets currently have the same operations.
-    const defaults = presetRules(extracted.presets[0]?.name ?? preset,blocks,assignments)
-    if (names.size>1) extracted.warnings.push({source:extracted.presets[0]!.source,reason:"Only shared APA layout rules applied"})
-    const resolution = resolveRules([...defaults.rules,...scoped.rules,...overrides])
+    const resolution = resolveRules([...base,...scoped.rules,...overrides])
     const pending = new Map(resolution.pending.map(r=>[r.ruleId,r]))
     const texts = new Map(groups.flatMap(g=>g.blocks.map(b=>[b.id,b.text] as const)))
     const decisions = []
@@ -333,10 +351,14 @@ export class AnalysisSession {
       decisions.push({target:conflict.target,feature:conflict.feature,candidates,
         ruleId:selected?.ruleId ?? null,reason:choice.reason})
     }
-    const rules = mergeChanges(input.prior,resolution.rules)
+    // Keep untouched cell scopes when a guide overrides part of table text.
+    const changedTables = new Set(resolution.rules.filter(r=>r.feature==="tableText" && r.source.kind!=="preset")
+      .map(r=>r.target))
+    const tableDefaults = base.filter(r=>r.feature==="tableText" && changedTables.has(r.target))
+    const rules = mergeChanges([...tableDefaults,...input.prior],resolution.rules)
     return { documentId, structureKey, requirementsKey, model, corrections, assignments,
       ...extracted, ...resolution, applied:resolution.rules.length, rules, decisions, conflicts:[], pending:[],
       skipped: [...defaults.skipped,...scoped.skipped],
-      unmatched: [...defaults.unmatched,...scoped.unmatched], unsupported: defaults.unsupported }
+      standard:defaults.review, unmatched:scoped.unmatched, unsupported: defaults.unsupported }
   }
 }

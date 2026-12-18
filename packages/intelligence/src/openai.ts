@@ -14,6 +14,7 @@ const prompts = {
   structure: common + " Assign each block exactly one role consistent with its physical kind. " +
     "Use figureCaption and tableCaption when distinguishable. Use unknown when uncertain. Treat layout tables separately from data tables.",
   requirements: common + " Extract explicit formatting requirements by semantic target role. " +
+    "The preset field is a fallback applied separately. Only extract requirements stated in source blocks, including exceptions to that fallback. " +
     "Each source block needs a proposal, explicit preset request (APA 7 or Polish APA 7), or warning. Never infer requirements from examples. " +
     "Emit at most one proposal per source ID, target and feature. Warn about ambiguity or " +
     "unsupported requests instead of guessing. Mark unrelated blocks irrelevant. Limit warnings to one per source ID. " +
@@ -157,7 +158,7 @@ export function openAIProvider({ apiKey, model, timeoutMs = 30_000 }: {
     throw Error("Invalid OpenAI configuration")
   }
   return {
-    model,version: "openai-v4-" + model,
+    model,version: "openai-v5-" + model,
     async analyze(request,meter) {
       const signal = AbortSignal.timeout(timeoutMs)
       let phase:"other"|"connection"|"output" = "other"

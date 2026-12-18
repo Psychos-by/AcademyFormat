@@ -29,24 +29,33 @@ function Files({label, files, change, multiple=false}:{
 }
 
 export function Upload({live,disabled,start}:{
-  live:boolean, disabled:boolean, start:(doc:File,guides:File[],notes:string)=>void
+  live:boolean, disabled:boolean, start:(doc:File,guides:File[],notes:string,preset:string)=>void
 }) {
   const [docs,setDocs] = useState<File[]>([])
   const [guides,setGuides] = useState<File[]>([])
+  const [preset,setPreset] = useState("")
   const [notes,setNotes] = useState("")
   const issue = docs.length>1 ? "Choose only one manuscript." : guides.length>20 ? "Choose up to 20 guidelines." : ""
   return <form className="upload" onSubmit={e=>{
     e.preventDefault()
-    if (docs[0]) start(docs[0],guides,notes.trim())
+    if (docs[0]) start(docs[0],guides,notes.trim(),preset)
   }}>
     <h1>Format your thesis or paper</h1>
-    <p>Upload your Word document and add guidelines, written instructions, or both.</p>
+    <p>Upload a Word document and choose a standard, attach guidelines or write instructions.</p>
     <fieldset className="panel" disabled={disabled}>
       <div className="files">
         <Files label="Manuscript" files={docs} change={setDocs}/>
         <Files label="Guidelines" files={guides} change={setGuides} multiple/>
       </div>
       {issue && <p role="alert">{issue}</p>}
+      <label htmlFor="standard"><strong>Formatting standard</strong><small>Optional</small></label>
+      <select id="standard" value={preset} onChange={e=>setPreset(e.target.value)} aria-describedby="standard-help">
+        <option value="">No standard selected</option>
+        <option value="apa7">APA 7</option>
+        <option value="apa7-pl">APA 7 (Polish)</option>
+      </select>
+      <p id="standard-help">Guidelines, instructions and later corrections override the standard.
+        {preset && " Defaults include Times New Roman 12 pt and double spacing. Review manual checks, including citations and page numbering, after formatting."}</p>
       <label htmlFor="instructions"><strong>Instructions</strong></label>
       <textarea id="instructions" rows={4} maxLength={100000} value={notes} onChange={e=>setNotes(e.target.value)}
         placeholder="For example, use 12 pt body text and minimal table borders."/>
@@ -55,7 +64,7 @@ export function Upload({live,disabled,start}:{
           : "Offline mode uses simulated responses. No content is sent to OpenAI."}
         {" "}Files expire 14 days after the session starts. Bookmarks work in this browser profile until then. You can delete the session at any time.
       </div></div>
-      <button className="primary" disabled={!!issue || !docs.length || !(guides.length || notes.trim())}>
+      <button className="primary" disabled={!!issue || !docs.length || !(preset || guides.length || notes.trim())}>
         Format document <ArrowRight size={18}/>
       </button>
     </fieldset>

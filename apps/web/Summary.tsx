@@ -3,6 +3,7 @@ import type { Rule } from "@academy/core"
 import "./summary.css"
 
 export type Report = {
+  standard?: {id:string,version:string,checks:Record<string,string[]>,sources:{url:string,label:string}[]}
   error?: string
   stage?: string
   rules: Rule[]
@@ -90,6 +91,17 @@ export function Summary({ report }: { report: Report }) {
   ])
   return <section className="format-summary">
     <h2>Formatting summary</h2>
+    {report.standard && <div className="standard">
+      <strong>{report.standard.id==="apa7-pl" ? "Polish APA 7" : "APA 7"} · {report.standard.version}</strong>
+      <p>Base settings can be overridden. Check page numbers, title page and citations manually.</p>
+      <details>
+        <summary>Manual checks for this standard</summary>
+        <p>These are reference guidelines. The app has not verified them. Follow your assignment when it differs.</p>
+        {Object.entries(report.standard.checks).map(([topic,items])=>
+          <details key={topic}><summary>{topic}</summary><Rows items={items}/></details>)}
+        {report.standard.sources.map(s=><p key={s.url}><a href={s.url} target="_blank" rel="noreferrer">{s.label}</a></p>)}
+      </details>
+    </div>}
     {settings.length ? <Rows items={settings} /> : <p>No formatting rules applied.</p>}
     {choices.size > 0 && <><h3>Conflicting instructions</h3><Rows items={[...choices]} /></>}
     {notices.size > 0 && <><h3>Check before submitting</h3><Rows items={[...notices]} /></>}

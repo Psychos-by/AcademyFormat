@@ -9,7 +9,7 @@ A student supplies one existing DOCX and formatting requirements. The service re
 | Manuscript | Exactly one readable, unencrypted DOCX. Reject other formats, invalid packages and macro-enabled files. |
 | Instructions | Zero or more DOCX, text-based PDF or TXT files, optionally combined with notes and a preset. No RTF or OCR. Preserve filename and source location for extracted rules. |
 | Notes | Free text, including Polish and English. Treat instructions as formatting preferences only. |
-| Presets | Support APA 7 and Polish APA 7 layout subsets when requested in text or guides. Treat a standalone `apa7` note as an explicit APA 7 request, initially or on follow-up. Document supported rules and sources. |
+| Presets | Offer an initially empty optional Formatting standard selector for APA 7 and Polish APA 7. A selection alone suffices with a DOCX. Accept explicit standards in text or guides as well. Treat a standalone `apa7` note as an explicit APA 7 request, initially or on follow-up. Document supported rules and sources. |
 | Preview | Page-by-page browser preview of the selected revision, zoom, navigation and original/formatted switch. Watermark both browser views. |
 | Download | Offer the current validated formatted DOCX and matching PDF without watermarks. Student can delete the session. |
 
@@ -18,7 +18,7 @@ A student supplies one existing DOCX and formatting requirements. The service re
 1. Upload a manuscript and provide guides or describe requirements in plain language. Explain AI use, temporary storage and deletion before upload.
 2. Inspect files. Explain invalid or empty inputs per file. Reject scanned-only PDFs. Identify pages with apparent content but no usable text and warn about partial extraction. Never silently discard a guide.
 3. Analyze requirements and document structure independently. Cover the page with a progress indicator during processing and restore controls on failure. Show the original filename during processing and above the preview. Once queued, offer a stable bookmark in the address bar that opens the current result in the same browser profile until deletion or expiry. Classify logical blocks without physically splitting the document.
-4. AI resolves initial requirements together before formatting. Show a read-only summary of decisions, sources and limitations. No manual formatting controls, role corrections, preset selectors, conflict prompts or warning approvals.
+4. AI resolves initial requirements together before formatting. Show a read-only summary of decisions, sources and limitations. No manual formatting controls, role corrections, conflict prompts or warning approvals.
 5. Apply supported changes to a copy, verify integrity, render and display the result. Show what changed and what could not be verified. Block release on unexplained content differences, unreadable output or failed rendering.
 6. Accept changes in natural language only. Regenerate from the immutable original using the updated requirements. Keep the current result available if an adjustment fails.
 7. Offer Undo instead of history. Confirm with “Undo the latest change? All changes from your last request will be lost. Your change count will stay the same.” Cancel keeps the current result. Undo restores the previous successful result and its requirements. There is no redo. Disable Undo at the initial result.
@@ -42,7 +42,7 @@ Each later request overrides earlier requirements only where the same targets an
 | F06 | Figures and captions | Preserve images, charts, anchors and equations. Format existing figure/table captions independently, including number and title when distinguishable. Preserve automatic fields. |
 | F07 | Notes and references | Apply footnote typography, spacing and indentation. Format bibliography paragraphs including hanging indents. Preserve citation software fields, hyperlinks, source text and entry order. |
 | F08 | Pagination and contents | Preserve existing fields and numbering. Support continuous page numbering, alignment, typography and hiding first-page number in simple sections. Keep existing TOC fields. When requested by the student or required by a guide and missing, insert one editable Word TOC from heading levels 1–3. Avoid duplicating manual contents. Verify rendered page numbers and request refresh on open where supported. Warn if cached page numbers may be stale. |
-| F09 | Presets | Apply only verified layout rules. Support Polish characters and document language metadata. List unsupported rules, especially citation conversion. |
+| F09 | Presets | Apply only verified layout rules. Keep manual guidance for unsupported and conditional rules distinct from applied settings. Retain the standard and source links across corrections and Undo. Support Polish characters and document language metadata. List unsupported rules, especially citation conversion. |
 
 ### F05 — required table behavior
 
@@ -53,7 +53,7 @@ Each later request overrides earlier requirements only where the same targets an
 - For a simple Polish APA 7 example, apply top, header-separator and bottom rules without vertical gridlines. Center headers, generally left-align first-column labels and center numeric cells. Preserve long-text exceptions. Format an existing distinguishable number in bold and title in italics. Do not generate missing captions, notes or values.
 - Basic tables must work in the editable DOCX and the preview. Passing by skipping all tables is prohibited. See [T03 and T04](ACCEPTANCE.md).
 
-Preset references for implementation include the [Polish APA 7 adaptation](https://apa7.liberilibri.pl/) and [APA table guidance](https://apastyle.apa.org/style-grammar-guidelines/tables-figures/tables). Record source, version and supported subset with each preset.
+Student-paper sources include the [APA setup guide](https://apastyle.apa.org/instructional-aids/student-paper-setup-guide.pdf), [APA checklist](https://apastyle.apa.org/instructional-aids/publication-manual-formatting-checklist.pdf), [reference examples](https://apastyle.apa.org/style-grammar-guidelines/references/examples), the [Polish APA 7 adaptation](https://apa7.liberilibri.pl/) and [APA table guidance](https://apastyle.apa.org/style-grammar-guidelines/tables-figures/tables). Record source, version and supported subset with each preset.
 
 ## Internal usage
 

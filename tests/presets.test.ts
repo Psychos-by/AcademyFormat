@@ -1,4 +1,5 @@
 import { expect, test } from "vitest"
+import { docxCapabilities } from "@academy/docx"
 import { plan } from "@academy/core"
 import { presetRules } from "../packages/instructions/src/presets.ts"
 import { expandRoleRules, resolveRules } from "../packages/instructions/src/resolve.ts"
@@ -13,7 +14,7 @@ const assignments = ["heading1", "heading2", "heading3", "heading1", "body", "da
   "dataTable", "layoutTable"].map((role, i) => ({ id: blocks[i]!.id, role }))
 const inventory = {
   schemaVersion: 1, documentId: "doc1", blocks, assignments,
-  capabilities: { alignment: true, bold: true, italic: true, tableBorders: true },
+  capabilities:docxCapabilities,
 }
 
 test.each(["apa7", "apa7-pl"] as const)("T06 %s verified heading and table examples", name => {
@@ -22,17 +23,19 @@ test.each(["apa7", "apa7-pl"] as const)("T06 %s verified heading and table examp
   expect(result.unsupported).toContain("citationConversion")
   expect(result.sources[0]).toContain(name === "apa7" ? "apastyle.apa.org" : "apa7.liberilibri.pl")
   for (const rule of result.rules) {
-    expect(rule.source).toEqual({ kind: "preset", sourceId: name, version: "v1" })
+    expect(rule.source).toEqual({ kind: "preset", sourceId: name, version: "v2" })
   }
-  expect(result.skipped.map(item => item.target)).toEqual(["title", "title", "unclear"])
+  expect(new Set(result.skipped.map(item => item.target))).toEqual(new Set(["title","unclear"]))
   const ops = plan({ ...inventory, rules: result.rules, conflicts: [] })
-  expect(ops.map(({ rule }) => [rule.target, rule.feature, rule.value])).toEqual([
+  expect(ops.map(({ rule }) => [rule.target, rule.feature, rule.value])).toEqual(expect.arrayContaining([
     ["data", "tableBorders", { top: "single", bottom: "single", headerBottom: "single",
       insideHorizontal: "none", insideVertical: "none", left: "none", right: "none" }],
     ["h1", "alignment", "center"], ["h1", "bold", true],
     ["h2", "alignment", "left"], ["h2", "bold", true],
     ["h3", "alignment", "left"], ["h3", "bold", true], ["h3", "italic", true],
-  ])
+    ["p","firstLineMm",12.7], ["p","lineSpacing",{mode:"multiple",value:2}],
+    ["p","fontSizePt",12], ["p","alignment","left"],
+  ]))
 })
 
 test("custom preserves all properties by default", () => {
@@ -77,4 +80,27 @@ test("role expansion preserves source locations, protected targets and zero valu
   expect(expanded.rules[0]).toMatchObject({ target: "h1", source: guide.source, value: 0 })
   expect(expanded.skipped).toEqual([{ target: "title", ruleId: "a", reason: "protected" }])
   expect(() => expandRoleRules([proposal], blocks, assignments.slice(1))).toThrow()
+})
+
+test.each(["apa7","apa7-pl"] as const)("T06 %s page, references and manual review",id=>{
+  const roles = ["section","abstract","keywords","quote","list","bibliography","footnote","figureCaption"]
+  const assignments = roles.map(role=>({id:role,role}))
+  const blocks = roles.map(id=>({id,kind:["footnote","section"].includes(id)?id:"paragraph",protected:false}))
+  const result = presetRules(id,blocks,assignments)
+  const ops = plan({...inventory,blocks,assignments,rules:result.rules,conflicts:[]})
+  const value = (target:string,feature:string)=>ops.find(o=>o.rule.target===target && o.rule.feature===feature)?.rule.value
+  for (const side of ["Top","Bottom","Left","Right"])
+    expect(value("section","margin"+side+"Mm")).toBe(id==="apa7"?25.4:25)
+  expect(value("section","paperSize")).toBe(id==="apa7"?"Letter":undefined)
+  expect(value("section","pageNumbering")).toBeUndefined()
+  expect(value("abstract","firstLineMm")).toBe(0)
+  expect(value("keywords","firstLineMm")).toBe(12.7)
+  expect(value("quote","leftIndentMm")).toBe(12.7)
+  expect(value("bibliography","leftIndentMm")).toBe(12.7)
+  expect(value("bibliography","firstLineMm")).toBe(-12.7)
+  expect(value("footnote","lineSpacing")).toEqual(id==="apa7-pl"?{mode:"multiple",value:2}:undefined)
+  for(const role of ["list","figureCaption"]) expect(value(role,"lineSpacing")).toEqual({mode:"multiple",value:2})
+  const checks = Object.values(result.review!.checks).flat().join(" ")
+  expect(checks).toContain(id==="apa7"?"et al.":"i in.")
+  expect(checks).toContain("upper-right header")
 })

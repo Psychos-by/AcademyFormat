@@ -43,3 +43,6 @@
   margin: 10px 0 0;
   color: #606b7f;
 }
+.standard { background: #f6f7fb; padding: 12px; border-radius: 10px; margin-bottom: 12px }
+.standard details details { border-top: 1px solid #dfe1e9 }
+.standard a { color: #5146ce }

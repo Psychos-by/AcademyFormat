@@ -98,7 +98,7 @@ function App() {
       setBusy("")
     }
   }
-  async function start(doc:File,guides:File[],instructions:string) {
+  async function start(doc:File,guides:File[],instructions:string,preset:string) {
     setUploadName(doc.name)
     sessionStorage.setItem(interrupted,"1")
     const ids:string[] = []
@@ -113,7 +113,7 @@ function App() {
       }
     }
     if (errors.length) throw new api.ApiError(400,errors.join("\n"))
-    await api.submit(token,{guides:ids,...(instructions && {notes:instructions})})
+    await api.submit(token,{guides:ids,...(preset && {preset}),...(instructions && {notes:instructions})})
   }
   async function download(pdf=false) {
     const response = await api.artifact(token,current!.id,pdf?"preview":"download")

@@ -136,12 +136,13 @@ test("T09 header confirmation reuses structure and applies previously skipped de
   } : scripted(req))
   const session = new AnalysisSession(provider)
   const before = await session.analyze({...first,preset:"apa7-pl"})
-  expect(before.skipped).toEqual([expect.objectContaining({target,reason:"unconfirmedHeader"})])
+  expect(before.skipped).toHaveLength(2)
+  expect(before.skipped.every(s=>s.target===target && s.reason==="unconfirmedHeader")).toBe(true)
   const calls = {...provider.calls}
   const reviewed = await openManuscript(original,[target])
   const after = await session.analyze({...reviewed,preset:"apa7-pl"})
   expect(provider.calls).toEqual(calls)
-  expect(after.rules).toEqual([expect.objectContaining({target,feature:"tableBorders"})])
+  expect(after.rules).toContainEqual(expect.objectContaining({target,feature:"tableBorders"}))
 })
 
 test("T02 section proposals retain role scope and cannot write layout onto body text",async () => {
@@ -210,7 +211,7 @@ test("T06 text requests select verified preset defaults below explicit rules",as
     {assignments:[{id:"a",role:"heading1"}]} :
     {presets:[{id:"s1",name:"apa7-pl"}],warnings:[],proposals:[{id:"s1",target:"heading1",feature:"bold",value:false}]}))
   const result = await session.analyze({...input,requirements:[{...note,text:"Polskie APA 7 bez pogrubienia nagłówka"}]})
-  expect(result.rules).toMatchObject([{feature:"alignment",value:"center",source:{sourceId:"apa7-pl"}},
+  expect(result.rules.filter(r=>["alignment","bold"].includes(r.feature))).toMatchObject([{feature:"alignment",value:"center",source:{sourceId:"apa7-pl"}},
     {feature:"bold",value:false,source:note.source}])
   expect(result.presets).toMatchObject([{name:"apa7-pl",source:note.source}])
 })
@@ -244,5 +245,31 @@ test("T07 shorthand leaves guides and ambiguous instructions with the provider",
   }
   const combined = await session.analyze({...input,requirements:[guide,{...note,text:"apa7"}]})
   expect(combined.warnings).toEqual([{source:guide.source,reason:"unsupported"}])
-  expect(combined.rules).toHaveLength(2)
+  expect(combined.rules).toContainEqual(expect.objectContaining({feature:"bold",value:true}))
+})
+
+test("T07 guides can override individual borders and cell settings from a selected base",async ()=>{
+  const provider = new FakeProvider(req=>req.task==="structure" ? {assignments:[{id:"t",role:"dataTable"}]} :
+    {warnings:[],proposals:[
+      {id:"s1",target:"dataTable",feature:"tableBorders",value:{bottom:"none"}},
+      {id:"s1",target:"dataTable",feature:"tableText",value:{all:{alignment:"right",fontSizePt:10}}},
+    ]})
+  const result = await new AnalysisSession(provider).analyze({...input,preset:"apa7",requirements:[guide],
+    blocks:[{id:"t",kind:"table",protected:false,confirmedHeader:true}],details:[{id:"t"}]})
+  expect(result.rules.find(r=>r.feature==="tableBorders")?.value).toMatchObject({bottom:"none",top:"single",headerBottom:"single"})
+  expect(result.rules.find(r=>r.feature==="tableText")?.value).toEqual({all:{alignment:"right",fontFamily:"Times New Roman",fontSizePt:10}})
+})
+
+test("T07 explicit standard in a guide supersedes the selector and conflicts stay visible",async ()=>{
+  const provider = new FakeProvider(req=>req.task==="structure" ? {assignments:[{id:"a",role:"heading1"}]} :
+    {warnings:[],proposals:[],presets:req.blocks.map(({id},i)=>({id,name:i?"apa7":"apa7-pl"}))})
+  const session = new AnalysisSession(provider)
+  const result = await session.analyze({...input,preset:"apa7",requirements:[{...guide,text:"Polish APA 7"}]})
+  expect(result.standard?.id).toBe("apa7-pl")
+  expect(result.warnings[0]?.reason).toMatch(/overrides/)
+  const conflict = await session.analyze({...input,preset:"apa7",requirements:[
+    {...guide,text:"Polish APA 7"},{...note,text:"Use English APA 7"}]})
+  expect(conflict.standard).toBeUndefined()
+  expect(conflict.rules).toEqual([])
+  expect(conflict.warnings[0]?.reason).toMatch(/Conflicting/)
 })

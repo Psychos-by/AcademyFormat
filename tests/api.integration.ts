@@ -179,6 +179,24 @@ test("P13a native API and worker", async t=>{
   await request(a,"revisions",409,{...last,requestId:randomUUID()})
   await request(a,"session",204)
   await request(a,path+"/download",404)
+  await request(b,"revisions",400,{requestId:randomUUID(),preset:"unverified"})
+  const guideId = (await post(b,"guides",Buffer.from("Font 14"),201,"override.txt")).id
+  const baseRequest = {requestId:randomUUID(),guides:[guideId],preset:"apa7"}
+  const selected = await submit(b,baseRequest)
+  await request(b,"revisions",409,{...baseRequest,preset:"apa7-pl"})
+  await workOnce(store,provider)
+  const baseResult = await get(b,selected)
+  assert.equal(baseResult.report.standard.id,"apa7")
+  const bodySize = (result:typeof ready)=>result.report.rules.find((r:{feature:string,target:string})=>
+    r.feature==="fontSizePt" && result.report.assignments.some((a:{id:string,role:string})=>a.id===r.target && a.role==="body"))
+  assert.equal(bodySize(baseResult).value,14)
+  assert.equal(bodySize(baseResult).source.kind,"guide")
+  const corrected = await submit(b,{currentId:baseResult.id,notes:"Font 12"})
+  await workOnce(store,provider)
+  const correction = await get(b,corrected)
+  assert.equal(bodySize(correction).value,12)
+  assert.equal(bodySize(correction).source.kind,"note")
+  assert.equal(correction.report.standard.id,"apa7")
   await request(b,"session",204)
 
   for (const [id,pattern] of [["A",/<w:p>.*?<\/w:p>/],["C",/<w:instrText[^>]*>.*?<\/w:instrText>/],

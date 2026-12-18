@@ -8,7 +8,7 @@ import type { Store } from "@academy/persistence"
 const id = z.uuid()
 const notes = z.string().trim().min(1).max(100_000)
 const submission = z.union([
-  z.strictObject({requestId:id,guides:id.array().max(20).default([]),notes:notes.optional()}),
+  z.strictObject({requestId:id,guides:id.array().max(20).default([]),notes:notes.optional(),preset:z.enum(["apa7","apa7-pl"]).optional()}),
   z.strictObject({requestId:id,currentId:id,notes}),
 ])
 
@@ -102,12 +102,13 @@ export function createApi(store:Store, provider:"offline"|"openai" = "offline",u
     const owner = token(req)
     const parent = "currentId" in input ? input.currentId : undefined
     const guides = "guides" in input ? input.guides : []
-    if (!guides.length && !input.notes) throw new BadInput("Requirements needed")
+    const preset = "preset" in input ? input.preset : undefined
+    if (!guides.length && !input.notes && !preset) throw new BadInput("Requirements needed")
     if (new Set(guides).size !== guides.length) throw new BadInput("Duplicate input")
     const filenames = await store.guideNames(owner,guides)
     const job = await store.enqueue(owner,{
       schemaVersion:1,analysisVersion:"analysis-v3",roles:[],rules:[],operations:[],guides,
-      request:{notes:input.notes ?? "",filenames},
+      request:{preset,notes:input.notes ?? "",filenames},
     },parent,input.requestId)
     if (!parent) {
       const secure = req.protocol==="https" || req.headers["x-forwarded-proto"]==="https"
