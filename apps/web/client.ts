@@ -1,0 +1,91 @@
+import type { Report } from "./Summary.tsx"
+
+export type Session = {token:string,provider:"offline"|"openai"}
+type Revision = {id:string,state:string,attempts:number,report:Report}
+type Status = {jobId:string|null,currentId:string|null,changeCount:number,canUndo:boolean}
+export type Snapshot = {current:Revision|null,job:Revision|null,count:number,canUndo:boolean}
+
+export class ApiError extends Error {
+  constructor(readonly status:number, message:string) { super(message) }
+}
+
+async function request(path:string, token:string, body?:object, method=body?"POST":"GET") {
+  const headers = new Headers()
+  if (token) headers.set("Authorization","Bearer "+token)
+  const init:RequestInit = {method,headers,cache:"no-store"}
+  if (body instanceof File) {
+    headers.set("Content-Type","application/octet-stream")
+    headers.set("X-Filename",encodeURIComponent(body.name))
+    init.body = body
+  } else if (body) {
+    headers.set("Content-Type","application/json")
+    init.body = JSON.stringify(body)
+  }
+  const response = await fetch("/api/"+path,init)
+  if (!response.ok) {
+    const data = await response.json().catch(()=>null)
+    throw new ApiError(response.status,data?.error || "The server could not process this request.")
+  }
+  return response
+}
+
+const key = "academy.session"
+export async function connect():Promise<Session> {
+  const saved = sessionStorage.getItem(key)
+  if (saved) return JSON.parse(saved)
+  const session:Session = await (await request("sessions","",{})).json()
+  sessionStorage.setItem(key,JSON.stringify(session))
+  return session
+}
+
+export function forget() { sessionStorage.removeItem(key) }
+export async function remove(token:string) {
+  await request("session",token,undefined,"DELETE")
+  forget()
+}
+
+export async function snapshot(token:string, previous:Revision|null):Promise<Snapshot> {
+  const revision = async (id:string):Promise<Revision> => (await request("revisions/"+id,token)).json()
+  // Publication can move the current pointer between status and revision reads.
+  for (let attempt=0;attempt<3;attempt++) {
+    const s:Status = await (await request("session",token)).json()
+    try {
+      const job = s.jobId ? await revision(s.jobId) : null
+      if (job?.state==="READY") continue
+      const current = s.currentId===previous?.id ? previous : s.currentId ? await revision(s.currentId) : null
+      return {job,current,count:s.changeCount,canUndo:s.canUndo}
+    } catch (e) {
+      if (!(e instanceof ApiError && e.status===404)) throw e
+    }
+  }
+  throw Error("Session changed")
+}
+
+export async function submit(token:string, input:object) {
+  const body = {...input,requestId:crypto.randomUUID()}
+  try { await request("revisions",token,body) }
+  catch (error) {
+    if (error instanceof ApiError && error.status<500) throw error
+    await request("revisions",token,body)
+  }
+}
+
+export const undo = (token:string,currentId:string)=>request("undo",token,{currentId,confirmed:true})
+export const retry = (token:string,id:string)=>request("revisions/"+id+"/retry",token,{})
+export const artifact = (token:string,id:string,kind:"preview"|"original-preview"|"download")=>
+  request("revisions/"+id+"/"+kind,token)
+
+export async function upload(token:string, file:File, manuscript:boolean):Promise<string> {
+  try {
+    const response = await request(manuscript?"manuscript":"guides",token,file)
+    return (await response.json()).id
+  } catch (e) {
+    const messages:Record<string,string> = {
+      "no-usable-text":"No readable text. Choose a PDF with selectable text.",
+      unsupported:"Choose DOCX, PDF or TXT.",invalid:"This file is unreadable.",
+      empty:"The file is empty.",limit:"The file exceeds the guide limits.",
+    }
+    if (!(e instanceof ApiError) || e.status===404) throw e
+    throw new ApiError(e.status,file.name+" — "+(messages[e.message] ?? e.message))
+  }
+}

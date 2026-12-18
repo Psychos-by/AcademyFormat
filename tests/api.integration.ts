@@ -3,51 +3,30 @@ import assert from "node:assert/strict"
 import { createHash, randomUUID } from "node:crypto"
 import { once } from "node:events"
 import { setTimeout as sleep } from "node:timers/promises"
-import { execFileSync, spawn } from "node:child_process"
-import { mkdtempSync, rmSync, readdirSync } from "node:fs"
-import { join, resolve } from "node:path"
+import { spawn } from "node:child_process"
+import { readdirSync } from "node:fs"
+import { resolve } from "node:path"
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate"
 import { createApi, workOnce } from "@academy/server"
 import { FakeProvider } from "@academy/intelligence"
 import { Store } from "@academy/persistence"
 import { prepareRevision } from "@academy/preview"
 import { fixture } from "./fixtures/docx.ts"
+import { temporaryPostgres } from "./fixtures/postgres.ts"
+import { scriptedProvider } from "./fixtures/provider.ts"
 
 const sha = (bytes:Uint8Array) => createHash("sha256").update(bytes).digest("hex")
-const provider = new FakeProvider(req => {
-  if (req.task==="resolve") return {ruleId:req.blocks.find(b=>b.rule.value===14)!.id,reason:"Explicit guide"}
-  if (req.task==="structure") return {assignments:req.blocks.map(b=>({id:b.id,
-    role:b.text==="Analiza wyników." ? "body" : b.kind==="table" ? "dataTable" :
-      b.style==="Caption" ? "caption":"unknown"}))}
-  return {warnings:[],proposals:req.blocks.map(({id,text})=>{
-    if (text.includes("borders")) return {id,target:"dataTable",feature:"tableBorders",value:{
-      top:"single",bottom:"single",headerBottom:"single",insideHorizontal:"none",insideVertical:"none",left:"none",right:"none"}}
-    if (text.includes("caption")) return {id,target:"caption",feature:"italic",value:true}
-    return {id,target:"body",feature:"fontSizePt",value:text.includes("14") ? 14 : 12}
-  })}
-})
+const provider = scriptedProvider()
 
 test("P13a native API and worker", async t=>{
-  const temp = mkdtempSync("/tmp/academy-api-")
-  const data = join(temp,"data")
-  const root = join(temp,"private")
-  const run = (binary:string, ...args:string[]) => execFileSync(binary, args, { encoding:"utf8" })
-  const pg = (...args:string[]) => run("pg_ctl","-D",data,"-l",join(temp,"pg.log"),"-w",...args)
-  const sql = (statement:string) =>
-    run("psql","-X","-h",temp,"-p","5432","-U","academy","-d","postgres","-Atc",statement).trim()
-  const config = { host:temp, port:5432, user:"academy", database:"postgres", ssl:false }
+  const {temp,root,config,sql,pg,stop} = temporaryPostgres()
   let store = new Store(config, root)
-  let started = false
   let app = createApi(store)
   t.after(async () => {
     await app.close()
     await store.close()
-    if (started) pg("stop","-m","fast")
-    rmSync(temp,{ recursive:true, force:true })
+    stop()
   })
-  run("initdb","-D",data,"-U","academy","--auth-local=trust","--auth-host=reject","--no-locale","-E","UTF8")
-  pg("start","-o",`-k ${temp} -h '' -p 5432`)
-  started = true
   await Promise.all([store.migrate(), store.migrate()])
   const listen = () => app.listen({host:"127.0.0.1",port:0})
   let base = await listen()

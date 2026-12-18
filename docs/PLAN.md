@@ -6,13 +6,13 @@ Read [agent instructions](../AGENTS.md), [scope](MVP.md), [contracts and decisio
 
 | Field | Current value |
 |---|---|
-| Last update | 2026-12-17 |
-| Phase | P13a backend complete. P13 remains open for the browser client. |
-| Resume at | P13b. Build React upload and progress against the [P13a HTTP contract](evidence/P13a.md). |
-| Next technical decision | Connect the browser journey to the scripted offline provider and combined AB fixture without exposing test controls in production. |
-| Last verification | [P13a evidence](evidence/P13a.md). TypeScript, 150 offline tests, 9 persistence checks and 1 native API scenario passed. Browser T09 remains open. |
-| Blockers | None for P13b. Arial substitution, synthetic chart fidelity, deployment isolation, live OpenAI, Word and Zotero remain open. Local work uses native tools. Reserve Docker Compose for the VPS. |
-| Working tree | P13a includes migration 003. Stop old workers before applying migration 003. |
+| Last update | 2026-12-18 |
+| Phase | P13 complete locally. P14 ready. |
+| Resume at | P14. Start with a Linux renderer isolation check and Compose configuration for the VPS. |
+| Next technical decision | Define the Linux worker sandbox, font set and network separation before trusting VPS previews. |
+| Last verification | [P13 evidence](evidence/P13.md). Local T06, T07, T09 and T11 passed. Use `pnpm demo` for scripted manual testing. |
+| Blockers | None for starting P14. Arial substitution, synthetic chart fidelity, live provider, Word and Zotero remain release concerns. |
+| Working tree | Local demo uses temporary PostgreSQL. Stop old workers before applying migration 003 to persistent databases. |
 
 ## How to track work
 
@@ -34,9 +34,9 @@ Use TODO, ACTIVE, BLOCKED or DONE. A TODO row is ready when all dependencies are
 | P10 | DONE | P05 | Add isolated LibreOffice renderer and internal PDF artifacts. Render candidate copies, check fonts and visual T03–T04, test T08 failure paths. Document reproducible renderer setup. | [Preview evidence](evidence/P10.md), D08 |
 | P11 | DONE | P03 | Add PostgreSQL, migrations, session-scoped artifact storage, revision records, leased worker queue and cleanup. Exercise T11 and storage portion of T10. | tests/persistence.integration.ts, 2026-12-17 log |
 | P12 | DONE | P07, P09, P10, P11 | Integrate API, worker, immutable revisions, review/resume and authorized downloads. Test T08–T11 via API, including retries, invalidation and deletion races. | [API evidence](evidence/P12.md), D11 |
-| P13 | TODO | P12 | Deliver P13a and P13b. Pass revised T06, T07, T09 and T11 locally. | — |
+| P13 | DONE | P12 | Deliver P13a and P13b. Pass revised T06, T07, T09 and T11 locally. | [Local acceptance](evidence/P13.md), D13 |
 | P13a | DONE | P12 | Implement AI conflict resolution, scoped precedence, active result, confirmed Undo and persistent cumulative change count. Test API and recovery. | [API and recovery](evidence/P13a.md), D12 |
-| P13b | TODO | P13a | Build React upload, progress, read-only summary, original/formatted preview, text requests, count, Undo confirmation and download. Verify T09 in browser. | — |
+| P13b | DONE | P13a | Build React upload, progress, read-only summary, original/formatted preview, text requests, count, Undo confirmation and download. Verify T09 in browser. | [Local acceptance](evidence/P13.md), D13 |
 | P14 | TODO | P13 | Complete Docker Compose startup for the VPS, documented limits, isolation, expiry, provider disclosure and error handling. Build E, run automated T01–T11 from clean setup and link results. | — |
 | P15 | TODO | P14 | Verify release candidate. Run live synthetic OpenAI checks, desktop Word and Zotero checks, T01–T12, and document limitations. Fill release record below. No release with unverified required cases. | — |
 
@@ -165,3 +165,14 @@ Append a short entry for every working session. Keep the latest actionable state
 - Updated packages/{core,instructions,intelligence,persistence,server}, migration 003, tests/{analysis.test,openai.test,api.integration,persistence.integration,fixtures/docx}.ts, README and docs/{ARCHITECTURE,PLAN,evidence/P13a}.md. Added scoped compound updates, preset extraction, current-only access, confirmed Undo and atomic cumulative usage.
 - Final `pnpm check` passed (150/150), native `pnpm test:api` passed (1/1), native `node --test tests/persistence.integration.ts` passed (9/9). Reviewed diff and ran `git diff --check`. See [P13a evidence](evidence/P13a.md) for scenario results. No populated P12 upgrade tested. Migration cancels unfinished legacy jobs. Standalone preview suite skipped because renderer unchanged and native HTTP exercised conversion. Browser, VPS, live OpenAI and desktop checks remain with P13b–P15.
 - Next implement P13b upload and progress, then run T09 in the browser with synthetic AB.
+
+### 2026-12-18 — P13b browser milestone
+
+- Added apps/web React client, browser integration, shared fixtures and demo launcher. Updated package.json, pnpm-lock.yaml, tsconfig.json and tests/api.integration.ts. Fixed a Vite proxy collision with the client module. Native `pnpm test:browser` passed twice after the fix. Reviewed desktop and mobile images in ignored artifacts/browser.
+- Verified `pnpm demo` with generated A+B and both guides using Chromium. The first launcher left a temporary cluster on Ctrl+C. Removed it, switched to a managed HTTP listener on 5178, repeated the browser smoke check and confirmed Ctrl+C exited cleanly and removed the cluster. Next finalize documentation and repeat local checks.
+
+### 2026-12-18 — P13b and P13 complete locally
+
+- Finalized apps/web, tests/{browser.integration,api.integration,demo,fixtures/local,fixtures/postgres,fixtures/provider}.ts, package.json, pnpm-lock.yaml, tsconfig.json, README.md, docs/{PLAN,ARCHITECTURE,evidence/P13}.md and D13. Kept the scripted provider outside the production server. The upload and result screenshots and generated inputs are ignored.
+- Ran `pnpm install --offline --frozen-lockfile --ignore-scripts && pnpm check && pnpm build:web && pnpm test:browser && pnpm test:api && node --test tests/persistence.integration.ts && pnpm test:preview`. Passed 150 unit, 1 Chromium, 1 HTTP, 9 persistence and 5 renderer checks. Reviewed the diff and ran `git diff --cached --check`. See [P13 evidence](evidence/P13.md) for local T06/T07/T09/T11 and warnings.
+- No deployment, live AI or desktop interoperability runs. These remain P14–P15 work. Next verify network and filesystem isolation for a Linux rendering job in P14.

@@ -1,0 +1,45 @@
+.format-summary {
+  font-size: 13px;
+  line-height: 1.5;
+  color: #475268;
+  overflow-wrap: anywhere;
+}
+.format-summary h2 {
+  margin: 0 0 12px;
+  font-size: 17px;
+  color: #202638;
+}
+.format-summary h3 {
+  margin: 18px 0 6px;
+  font-size: 14px;
+  color: #202638;
+}
+.format-summary ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.format-summary li {
+  padding: 7px 0;
+  white-space: pre-line;
+}
+.format-summary li::first-line {
+  color: #28334a;
+  font-weight: 550;
+}
+.format-summary li + li {
+  border-top: 1px solid #eef0f6;
+}
+.format-summary summary, .format-summary button {
+  cursor: pointer;
+  font: inherit;
+  font-weight: 550;
+  color: #5146ce;
+  padding: 7px 0;
+  border: none;
+  background: none;
+}
+.format-summary p {
+  margin: 10px 0 0;
+  color: #606b7f;
+}

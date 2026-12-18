@@ -1,8 +1,8 @@
 # AcademyFormat
 
-AcademyFormat will format a student's existing Word document according to uploaded guidelines and notes. Students will inspect a preview, request changes in plain language and download an editable DOCX. Basic table formatting is a release requirement.
+AcademyFormat formats a student's existing Word document according to uploaded guidelines and notes. Students can inspect a preview, request changes in plain language and download an editable DOCX. Basic table formatting is a release requirement.
 
-The workspace includes a local API, worker, DOCX formatter and preview renderer. See the [living implementation plan](docs/PLAN.md) for what works today, where to resume and the latest verification results.
+The workspace includes a React client, local API, worker, DOCX formatter and preview renderer. See the [living implementation plan](docs/PLAN.md) for what works today, where to resume and the latest verification results.
 
 | Start here | Use it for |
 |---|---|
@@ -26,6 +26,28 @@ pnpm check
 The initial install needs registry access unless the store is populated. Run `pnpm typecheck` or `pnpm test` separately for strict type checks or offline Vitest tests. No credentials or database are needed. Keep local inputs and generated outputs under ignored `private/` and `artifacts/` directories.
 
 Run `node tests/probe.ts` to generate synthetic comparison documents in `artifacts/probe/`. See the [P02 comparison](docs/evidence/P02.md) for optional rendering commands. The probes only support their own generated inputs.
+
+## Try the full workflow locally
+
+For the scripted demo on macOS, install the pinned dependencies above and have PostgreSQL tools (`initdb`, `pg_ctl`, `psql`) on PATH and LibreOffice installed under /Applications. Use synthetic data. From the repository root run
+
+```sh
+pnpm demo
+```
+
+Open [the demo](http://127.0.0.1:5178/) in a fresh tab. This starts the browser client, API, worker and disposable PostgreSQL cluster together. No running database, Docker, credentials or Playwright installation is needed for manual testing. The script creates three sample inputs in `artifacts/demo/`.
+
+1. Choose `manuscript.docx` and both `guide-12.txt` and `guide-14.txt`. Click **Format document**.
+2. On page 2 compare **Original** and **Formatted**. The scripted provider chooses 14 pt and the counter starts at zero.
+3. Request `12 pt body text and minimal table borders`, then `14 pt body text` separately. Inspect the borders on page 2. Try **Download DOCX**.
+4. Cancel **Undo**, then confirm it. Reload the tab. Expect 12 pt with minimal borders and two changes. Request `Italic captions` to reach three.
+5. Use **Delete session** to start over. Ctrl+C stops the demo and removes its temporary database and session files. Generated sample inputs remain in the ignored directory.
+
+The demo recognizes these scripted instructions and specific blocks in the sample. Arbitrary instructions need live processing. The demo and the persistent development server below are separate. A session is accessible in the same tab across reloads. Closing the tab can lose access. Server sessions expire after 24 hours, with cleanup while the worker runs.
+
+### Browser checks
+
+Run `pnpm exec playwright install chromium --only-shell` once for automated testing. Run `pnpm test:browser` for the synthetic browser journey using real conversion and temporary storage. It writes ignored screenshots to `artifacts/browser/`. Use `pnpm build:web` to check the client bundle in `apps/web/dist/`. See [P13 verification](docs/evidence/P13.md).
 
 ## Adapter checks
 
@@ -70,8 +92,17 @@ createdb -h /tmp academyformat
 pnpm dev:api
 ```
 
-The server applies migrations, listens on `127.0.0.1:3000` and runs one background worker. Set `DATABASE_URL` to use a different dedicated database or `PORT` to change the listener. Keep the same database and ignored `private/artifacts/` directory across restarts. Stop with Ctrl+C. The browser client is scheduled for P13.
+The server applies migrations, listens on `127.0.0.1:3000` and runs one background worker. Set `DATABASE_URL` to use a different dedicated database or `PORT` to change the listener. Keep the same database and ignored `private/artifacts/` directory across restarts. Stop with Ctrl+C. Stop older workers before migration 003, which cancels unfinished legacy jobs. Use a fresh database for local testing.
 
-Default offline mode marks roles unknown and instructions unsupported and returns an unchanged initial result with warnings. The HTTP tests use a scripted provider to exercise changes without network calls. Live processing requires explicit `ACADEMY_PROVIDER=openai`, `OPENAI_API_KEY` and `OPENAI_MODEL` in the server environment. That mode sends structure previews, requirements and conflicting candidate rules to OpenAI. Use synthetic data for local work.
+In a second terminal run `pnpm dev:web` and open [the development client](http://127.0.0.1:5173/). When overriding `PORT`, set it in both terminals so the Vite proxy reaches the API. Keep the web server and database local.
+
+Default offline mode marks roles unknown and instructions unsupported and returns an unchanged initial result with warnings. The HTTP tests use a scripted provider to exercise changes without network calls. Live processing requires explicit `ACADEMY_PROVIDER=openai`, `OPENAI_API_KEY` and `OPENAI_MODEL` in the server environment. That mode sends structure previews, requirements and conflicting candidate rules to OpenAI. Use synthetic data for local work. For a live test use a separate dedicated database, a new tab and an API terminal with the key and a compatible Responses model ID already exported. Keep the provider fixed for the lifetime of the database and sessions. Avoid putting secrets in Vite variables or source files. The server reads the process environment directly.
+
+```sh
+# API terminal only, after setting DATABASE_URL, OPENAI_API_KEY and OPENAI_MODEL
+ACADEMY_PROVIDER=openai pnpm dev:api
+```
+
+Confirm the client shows **OpenAI** before uploading. Live calls may incur charges and remain unverified until P15.
 
 Run `pnpm test:api` for the HTTP integration test with native PostgreSQL tools and LibreOffice. It creates a separate temporary cluster, uses loopback HTTP and synthetic fixtures, and requires no API key or running database. See [API usage and checks](docs/evidence/P13a.md).

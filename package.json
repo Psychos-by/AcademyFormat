@@ -12,22 +12,34 @@
     "check": "pnpm typecheck && pnpm test",
     "test:preview": "node --test tests/preview.integration.ts",
     "test:api": "node --test tests/api.integration.ts",
-    "dev:api": "node packages/server/src/start.ts"
+    "dev:api": "node packages/server/src/start.ts",
+    "dev:web": "vite apps/web",
+    "build:web": "vite build apps/web",
+    "test:browser": "node --test tests/browser.integration.ts",
+    "demo": "node tests/demo.ts"
   },
   "devDependencies": {
     "@academy/core": "workspace:*",
     "@academy/docx": "workspace:*",
     "@academy/instructions": "workspace:*",
+    "@academy/intelligence": "workspace:*",
     "@academy/persistence": "workspace:*",
+    "@academy/preview": "workspace:*",
+    "@academy/server": "workspace:*",
     "@office-kit/docx": "0.2.2",
     "@types/node": "25.9.13",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
     "@xmldom/xmldom": "0.9.12",
     "fflate": "0.8.4",
+    "lucide-react": "1.94.0",
     "pdf-lib": "1.17.1",
+    "pdfjs-dist": "6.5.438",
+    "playwright": "1.66.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "typescript": "7.0.2",
-    "vitest": "5.1.2",
-    "@academy/intelligence": "workspace:*",
-    "@academy/preview": "workspace:*",
-    "@academy/server": "workspace:*"
+    "vite": "8.4.4",
+    "vitest": "5.1.2"
   }
 }
