@@ -45,7 +45,7 @@ Open [the demo](http://127.0.0.1:5178/) in a fresh tab. This starts the browser 
 4. Cancel **Undo**, then confirm it. Reload the tab. Expect 12 pt with minimal borders and two changes. Request `Italic captions` to reach three.
 5. Use **Delete session** to start over. Ctrl+C stops the demo and removes its temporary database and session files. Generated sample inputs remain in the ignored directory.
 
-The demo recognizes these scripted instructions and specific blocks in the sample. Arbitrary instructions need live processing. The demo and the persistent development server below are separate. A session is accessible in the same tab across reloads. Closing the tab can lose access. Server sessions expire after 24 hours, with cleanup while the worker runs.
+The demo recognizes these scripted instructions and specific blocks in the sample. Arbitrary instructions need live processing. The demo and the persistent development server below are separate. Bookmark the URL once processing starts. Open it in another tab of the same browser profile to see the latest result. Clearing cookies, deleting the session or stopping the temporary demo invalidates access. A download of `Thesis.docx` is named `Thesis_formatMyWork.docx`. Server sessions expire after 24 hours, with cleanup while the worker runs.
 
 ### Browser checks
 
@@ -108,3 +108,30 @@ ACADEMY_PROVIDER=openai pnpm dev:api
 Confirm the client shows **OpenAI** before uploading. Live calls may incur charges and remain unverified until P15.
 
 Run `pnpm test:api` for the HTTP integration test with native PostgreSQL tools and LibreOffice. It creates a separate temporary cluster, uses loopback HTTP and synthetic fixtures, and requires no API key or running database. See [API usage and checks](docs/evidence/P13a.md).
+
+## Internal AI usage dashboard
+
+Migration 004 runs at API startup. Stop older workers before upgrading. Usage recording is automatic. To enable the dashboard API, configure a separate random `ACADEMY_USAGE_KEY` (32–128 URL-safe letters, digits, underscores or hyphens) in the API environment. Never reuse an OpenAI key. For a local macOS demo, the following copies a fresh dashboard key to the clipboard without printing it.
+
+```sh
+export ACADEMY_USAGE_KEY="$(openssl rand -hex 32)"
+printf %s "$ACADEMY_USAGE_KEY" | pbcopy
+pnpm demo
+```
+
+Open [demo usage](http://127.0.0.1:5178/usage) and paste the key. For the persistent database use the same environment setup with `pnpm dev:api` and the usual `pnpm dev:web` in another terminal, then open [local usage](http://127.0.0.1:5173/usage). The demo uses an offline provider with zero spend and temporary data. Route /usage to the SPA on deployment. Use HTTPS beyond loopback, restrict operator access and keep credentials out of proxy logs.
+
+- Leave Job ID empty for active days in the past 30 UTC days. Each document session with worker activity counts once per day, including offline work. There are no customer accounts.
+- Copy the UUID after `?job=` in the document bookmark or enter a revision UUID. Select **View usage** to load or refresh. Expand a revision to see each attempt, chunk, outcome, model, price version and local step. Document totals include failed and undone work. **Clear** removes the report and key from the page.
+- Deleted or expired sessions lose detailed lookup. Anonymous daily totals remain. Earlier calls cannot be backfilled. A dash means no token data. Unknown costs are excluded from numeric subtotals. Local reuse costs zero. Provider cached tokens are included in input and charged at the cached rate.
+- The API accepts `POST /api/admin/usage` with a bearer key and JSON `{}` or `{"jobId":"<uuid>"}`. Cost and reserved amounts are integer billionths of a US dollar. The key stays out of URLs and browser storage. The endpoint is disabled without a key.
+
+Standard text prices are a dated snapshot in [pricing.ts](packages/server/src/pricing.ts) from OpenAI model cards for [4o](https://developers.openai.com/api/docs/models/gpt-4o), [4o mini](https://developers.openai.com/api/docs/models/gpt-4o-mini), [4.1](https://developers.openai.com/api/docs/models/gpt-4.1), [4.1 mini](https://developers.openai.com/api/docs/models/gpt-4.1-mini), [5](https://developers.openai.com/api/docs/models/gpt-5), [5 mini](https://developers.openai.com/api/docs/models/gpt-5-mini), [5 nano](https://developers.openai.com/api/docs/models/gpt-5-nano), [5.2](https://developers.openai.com/api/docs/models/gpt-5.2), [5.4](https://developers.openai.com/api/docs/models/gpt-5.4), [5.4 mini](https://developers.openai.com/api/docs/models/gpt-5.4-mini) and [5.4 nano](https://developers.openai.com/api/docs/models/gpt-5.4-nano). Match the configured model ID exactly. For new models, dated IDs or changed rates, set a versioned override with USD per million tokens, up to three decimals. The following illustrates configuration for gpt-5-mini.
+
+```sh
+export ACADEMY_PRICING='{"model":"gpt-5-mini","version":"standard-2026-12-18","input":0.25,"cached":0.025,"output":2}'
+```
+
+Optional `ACADEMY_REVISION_USD`, `ACADEMY_DOCUMENT_USD` and `ACADEMY_DAILY_USD` set independent estimated spending limits in dollars. Omit for unlimited. Apply identical settings to all workers and restart after changes. A request reserves its serialized byte count plus 1024 as estimated full-price input tokens and the maximum output allowance. This can reject calls that would have fit. Missing usage keeps the reservation. Unpriced models show unknown cost and require explicit pricing to start with limits. Estimates exclude tier changes, special context rates, add-ons, taxes and discounts. Reconcile with the provider before using for billing.
+
+Run `node --test tests/usage.integration.ts` with local PostgreSQL and LibreOffice and `pnpm test:browser` with Chromium. Both use synthetic usage without contacting OpenAI.

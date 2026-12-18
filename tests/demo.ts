@@ -15,7 +15,7 @@ const stopped = new Promise<void>(resolve=>{
   process.on("SIGINT",()=>resolve())
   process.on("SIGTERM",()=>resolve())
 })
-const api = await localServer(scriptedProvider())
+const api = await localServer(scriptedProvider(),process.env.ACADEMY_USAGE_KEY)
 try {
   const web = await createVite({root:"apps/web",server:{
     middlewareMode:true,hmr:false,proxy:{"/api/":api.base},

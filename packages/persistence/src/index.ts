@@ -1,3 +1,5 @@
+import { beginStep, finishStep, usageReport } from "./usage.ts"
+export type { Pricing, Limits } from "./usage.ts"
 import { createHash, randomBytes, randomUUID } from "node:crypto"
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
@@ -64,8 +66,18 @@ export class Store {
     } finally { client.release() }
   }
 
+  usageReport(jobId?:string) { return usageReport(this.#db,jobId) }
+
+  async beginStep(lease:string,entry:Parameters<typeof beginStep>[2]) {
+    const ticket = await this.#transaction(db=>beginStep(db,lease,entry))
+    if (ticket.blocked) throw Error("AI budget exceeded")
+    let settlement:Promise<void>|undefined
+    return (ok:boolean,tokens?:Parameters<typeof finishStep>[3]) =>
+      settlement ??= this.#transaction(db=>finishStep(db,ticket,ok,tokens))
+  }
+
   async migrate() {
-    const migrations = await Promise.all(["001","002","003"].map(version =>
+    const migrations = await Promise.all(["001","002","003","004"].map(version =>
       readFile(new URL("../migrations/"+version+".sql", import.meta.url), "utf8")))
     await this.#transaction(async db => {
       await db.query("SELECT pg_advisory_xact_lock(780015)")
@@ -186,7 +198,8 @@ export class Store {
 
   async status(credential:string) {
     return required((await this.#db.query(`
-      SELECT current_id AS "currentId",job_id AS "jobId",change_count AS "changeCount",
+      SELECT (SELECT filename FROM artifacts WHERE session_id=s.id AND kind='original') AS filename,
+        current_id AS "currentId",job_id AS "jobId",change_count AS "changeCount",
         (r.parent_id IS NOT NULL AND (job_id IS NULL OR j.state='FAILED')) AS "canUndo"
       FROM sessions s LEFT JOIN revisions r ON r.id=current_id LEFT JOIN revisions j ON j.id=job_id
       WHERE credential_hash=$1 AND ${live}`,[hash(credential)])).rows[0])
@@ -316,6 +329,9 @@ export class Store {
         WHERE s.id=session_id AND lease=$1 AND lease_until>clock_timestamp() AND ${live}
         AND s.job_id=revisions.id AND s.current_id IS NOT DISTINCT FROM revisions.parent_id
         RETURNING revisions.id`, [lease, doc, pdf, original, extra && json(extra.report)])).rows[0])
+      await db.query(`UPDATE usage_steps SET outcome='success'
+        WHERE revision_id=$1 AND step='publication' AND outcome='pending'
+        AND attempt=(SELECT attempts FROM revisions WHERE id=$1)`,[published.id])
       await db.query(`UPDATE sessions SET current_id=$2,job_id=NULL,
         change_count=change_count+CASE WHEN current_id IS NULL THEN 0 ELSE 1 END
         WHERE id=$1`,[owner,published.id])

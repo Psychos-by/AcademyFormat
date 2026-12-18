@@ -11,7 +11,7 @@ const progress:Record<string,string> = {
   QUEUED:"Waiting for the document worker", ANALYZING:"Reading structure and requirements",
   FORMATTING:"Applying formatting", VALIDATING:"Checking document integrity", RENDERING:"Preparing previews",
 }
-const empty:api.Snapshot = {current:null,job:null,count:0,canUndo:false}
+const empty:api.Snapshot = {filename:null,current:null,job:null,count:0,canUndo:false}
 const interrupted = "academy.uploading"
 const message = (e:unknown)=>e instanceof api.ApiError ? e.message : "Connection interrupted. Check the local server and try again."
 
@@ -20,6 +20,7 @@ function App() {
   const [view,setView] = useState(empty)
   const [busy,setBusy] = useState("Connecting")
   const [error,setError] = useState("")
+  const [uploadName,setUploadName] = useState("")
   const [notes,setNotes] = useState("")
   const {job,current,count,canUndo} = view
   const token = session?.token ?? ""
@@ -67,7 +68,16 @@ function App() {
       const next = await api.connect()
       setSession(next)
       await refresh(next.token)
-    } catch(e) { setError(message(e)) }
+    } catch(e) {
+      if (e instanceof api.ApiError && e.status===404) {
+        api.forget()
+        setSession(undefined)
+        setView(empty)
+        setError("This bookmark has expired, was deleted or belongs to another browser profile.")
+        try { setSession(await api.connect()) }
+        catch (error) { setError(message(error)) }
+      } else setError(message(e))
+    }
     finally { setBusy("") }
   }
   useEffect(()=>{ void connect() },[])
@@ -89,6 +99,7 @@ function App() {
     }
   }
   async function start(doc:File,guides:File[],instructions:string) {
+    setUploadName(doc.name)
     sessionStorage.setItem(interrupted,"1")
     const ids:string[] = []
     const errors:string[] = []
@@ -105,10 +116,12 @@ function App() {
     await api.submit(token,{guides:ids,...(instructions && {notes:instructions})})
   }
   async function download() {
-    const blob = await (await api.artifact(token,current!.id,"download")).blob()
+    const response = await api.artifact(token,current!.id,"download")
+    const encoded = response.headers.get("Content-Disposition")?.split("filename*=UTF-8''")[1]
+    const blob = await response.blob()
     const link = document.createElement("a")
     link.href = URL.createObjectURL(blob)
-    link.download = "formatted.docx"
+    link.download = encoded ? decodeURIComponent(encoded) : "document_formatMyWork.docx"
     link.click()
     setTimeout(()=>URL.revokeObjectURL(link.href),30000)
   }
@@ -121,17 +134,21 @@ function App() {
       location.reload()
     } catch(e) { setError(message(e)); setBusy("") }
   }
-  const status = busy || (pending && (progress[job.state] ?? "Processing document"))
+  const status = busy || (!error && pending && (progress[job.state] ?? "Processing document"))
   return <>
-    <header className="top"><div className="brand"><img src="/mark.svg" alt=""/>Format My Work</div>
+    {status && <div className="processing" role="status">
+      <LoaderCircle aria-hidden className="spinner" size={40}/>
+      <strong>{status}…</strong>
+      <span>{view.filename || uploadName}</span>
+    </div>}
+    <header inert={!!status} className="top"><div className="brand"><img src="/mark.svg" alt=""/>Format My Work</div>
       {session && <><span className="mode">{session.provider==="openai"?"OpenAI":"Offline"}</span>
         <button className="quiet" disabled={!!busy} onClick={clear}><Trash2 size={16}/>Delete session</button></>}
     </header>
-    <main>
+    <main inert={!!status}>
       {error && <div className="notice" role="alert">{error}
         {session && !pending ? <button className="quiet" onClick={()=>setError("")}>Dismiss</button> :
           <button className="quiet" onClick={connect} disabled={!!busy}>Reconnect</button>}</div>}
-      {status && <div className="notice" role="status"><LoaderCircle className="spinner" size={20}/>{status}…</div>}
       {failed && <div role="alert" className="notice">
         {job.report.error ?? "Processing failed"}{job.report.stage && " during "+job.report.stage}.
         {current ? " Your current result is unchanged." : " Delete this session to start over."}
@@ -142,7 +159,7 @@ function App() {
         start={(...files)=>void action("Checking manuscript",()=>start(...files))}/>}
       {current && <>
         <div className="result-bar">
-          <h1>Document preview</h1>
+          <h1>{view.filename ?? "Document preview"}</h1>
           <button className="primary" disabled={!!busy} onClick={()=>action("Downloading",download)}>
             <Download size={17}/> Download DOCX
           </button>
@@ -179,4 +196,6 @@ function App() {
   </>
 }
 
-createRoot(document.getElementById("root")!).render(<App/>)
+const Usage = lazy(()=>import("./Usage.tsx"))
+const admin = location.pathname.replace(/\/$/,"")==="/usage"
+createRoot(document.getElementById("root")!).render(admin ? <Suspense><Usage/></Suspense> : <App/>)

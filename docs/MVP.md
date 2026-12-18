@@ -17,12 +17,12 @@ A student supplies one existing DOCX and formatting requirements. The service re
 
 1. Upload a manuscript and provide guides or describe requirements in plain language. Explain AI use, temporary storage and deletion before upload.
 2. Inspect files. Explain invalid or empty inputs per file. Reject scanned-only PDFs. Identify pages with apparent content but no usable text and warn about partial extraction. Never silently discard a guide.
-3. Analyze requirements and document structure independently. Show progress and recoverable errors. Classify logical blocks without physically splitting the document.
+3. Analyze requirements and document structure independently. Cover the page with a progress indicator during processing and restore controls on failure. Show the original filename during processing and above the preview. Once queued, offer a stable bookmark in the address bar that opens the current result in the same browser profile until deletion or expiry. Classify logical blocks without physically splitting the document.
 4. AI resolves initial requirements together before formatting. Show a read-only summary of decisions, sources and limitations. No manual formatting controls, role corrections, preset selectors, conflict prompts or warning approvals.
 5. Apply supported changes to a copy, verify integrity, render and display the result. Show what changed and what could not be verified. Block release on unexplained content differences, unreadable output or failed rendering.
 6. Accept changes in natural language only. Regenerate from the immutable original using the updated requirements. Keep the current result available if an adjustment fails.
 7. Offer Undo instead of history. Confirm with “Undo the latest change? All changes from your last request will be lost. Your change count will stay the same.” Cancel keeps the current result. Undo restores the previous successful result and its requirements. There is no redo. Disable Undo at the initial result.
-8. Download the current validated result or delete the session. Explain that local fonts and Word pagination can differ from the preview.
+8. Download the current validated result with `_formatMyWork` before the DOCX extension or delete the session. Explain that local fonts and Word pagination can differ from the preview.
 
 ## Requirements policy
 
@@ -54,6 +54,10 @@ Each later request overrides earlier requirements only where the same targets an
 - Basic tables must work in the editable DOCX and the preview. Passing by skipping all tables is prohibited. See [T03 and T04](ACCEPTANCE.md).
 
 Preset references for implementation include the [Polish APA 7 adaptation](https://apa7.liberilibri.pl/) and [APA table guidance](https://apastyle.apa.org/style-grammar-guidelines/tables-figures/tables). Record source, version and supported subset with each preset.
+
+## Internal usage
+
+Operators can inspect estimated AI spend by UTC day, document, revision, attempt and step using a private dashboard and a job UUID. Track cached tokens, retries, failures and local reuse independently of the student change count. Allow configurable revision, document and daily budgets. Keep only anonymous totals after cleanup. See [D16](ARCHITECTURE.md#d16--ai-usage-and-limits-2026-12-18).
 
 ## Deferred
 

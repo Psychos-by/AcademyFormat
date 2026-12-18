@@ -34,7 +34,15 @@ function verifyDocument(bytes:Uint8Array,size:number,minimal:boolean,italic=fals
 
 test("T09 browser journey with real previews, changes, Undo and current-only downloads", async t=>{
   const provider = scriptedProvider()
-  const api = await localServer(provider)
+  const usageKey = "synthetic-usage-key-for-browser-testing"
+  const api = await localServer({
+    model:"gpt-5-mini",version:"synthetic-meter",
+    async analyze(request,meter) {
+      await meter!.beforeRequest("gpt-5-mini",1000,8192)
+      meter!.usage({input:100,cached:40,output:12})
+      return provider.analyze(request)
+    },
+  },usageKey)
   t.after(()=>api.close())
   const web = await createServer({root:"apps/web",
     server:{host:"127.0.0.1",port:0,hmr:false,proxy:{"/api/":api.base}}})
@@ -42,7 +50,8 @@ test("T09 browser journey with real previews, changes, Undo and current-only dow
   await web.listen()
   const browser = await chromium.launch()
   try {
-    const page = await browser.newPage({viewport:{width:1440,height:960}})
+    const context = await browser.newContext({viewport:{width:1440,height:960}})
+    const page = await context.newPage()
     const errors:string[] = []
     page.on("pageerror",error=>errors.push(error.message))
     const button = (name:string)=>page.getByRole("button",{name,exact:true})
@@ -62,6 +71,7 @@ test("T09 browser journey with real previews, changes, Undo and current-only dow
         page.waitForResponse(r=>r.url().endsWith("/download")),
         button("Download DOCX").click(),
       ])
+      assert.equal(file.suggestedFilename(),"Próba_formatMyWork.docx")
       const bytes = await readFile(await file.path())
       const digest = sha(bytes)
       const revision = await page.request.get(response.url().replace(/\/download$/,""),{
@@ -74,7 +84,9 @@ test("T09 browser journey with real previews, changes, Undo and current-only dow
     async function change(text:string,n:number) {
       await page.getByLabel("Request changes").fill(text)
       await button("Apply changes").click()
+      await page.locator(".processing").waitFor()
       await count(n)
+      assert.equal(page.url(),bookmark)
     }
     async function undo(confirm:boolean) {
       const pending = page.waitForEvent("dialog")
@@ -105,7 +117,18 @@ test("T09 browser journey with real previews, changes, Undo and current-only dow
       file("Pages.pdf",await guidePdf("scan","font")),file("źródło14.txt",Buffer.from("Font 14")),
     ])
     await button("Format document").click()
+    await page.waitForURL(/\?job=[a-f0-9-]{36}$/)
+    const bookmark = page.url()
+    const loader = page.locator(".processing")
+    await loader.getByText("Próba.docx").waitFor()
+    assert.deepEqual(await loader.boundingBox(),{x:0,y:0,width:1440,height:960})
+    assert.equal(await page.locator("main[inert],header[inert]").count(),2)
     await count(0)
+    await page.getByRole("heading",{name:"Próba.docx"}).waitFor()
+    const other = await browser.newPage()
+    await other.goto(bookmark)
+    await other.getByRole("alert").filter({hasText:"another browser profile"}).waitFor()
+    await other.close()
     await canvas("Formatted page 1").waitFor()
     await visible("Explicit guide")
     await visible("źródło14.txt")
@@ -144,6 +167,11 @@ test("T09 browser journey with real previews, changes, Undo and current-only dow
     await undo(true)
     await page.reload()
     await count(2)
+    const reopened = await context.newPage()
+    await reopened.goto(bookmark)
+    await reopened.getByRole("heading",{name:"Próba.docx"}).waitFor()
+    await reopened.getByText("Changes: 2").waitFor()
+    await reopened.close()
     await visible("12 pt")
     await visible("Minimal")
     assert.equal(await download(12,true),first)
@@ -162,8 +190,38 @@ test("T09 browser journey with real previews, changes, Undo and current-only dow
     await visible("No applicable changes")
     await count(3)
     assert.equal(await download(14,false),initial)
+    const admin = await context.newPage()
+    await admin.goto(new URL("/usage",bookmark).href)
+    await admin.getByLabel("Access key").fill(usageKey)
+    await admin.getByLabel("Job ID").fill(new URL(bookmark).searchParams.get("job")!)
+    const lookup = admin.getByRole("button",{name:"View usage"})
+    await lookup.click()
+    await admin.locator("details").getByText("Resolve conflict",{exact:true}).waitFor()
+    const conflict = admin.locator(".panel.scroll tr").filter({hasText:"Resolve conflict"})
+    assert.equal(await conflict.locator("td").last().innerText(),"$0.00004")
+    assert.equal(await admin.locator("details[open] .success").count(),structure+2+6)
+    assert.equal(await admin.locator("details").count(),5)
+    assert.equal(await admin.locator("details[open]").count(),1)
+    await admin.locator("summary").nth(1).click()
+    await admin.getByText("Reused",{exact:true}).first().waitFor()
+    assert.ok(!(await admin.locator("body").innerText()).includes("Próba"))
+    assert.ok(!admin.url().includes(usageKey))
+    await admin.setViewportSize({width:390,height:844})
+    assert.ok(await admin.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
     page.once("dialog",dialog=>dialog.accept())
     await button("Delete session").click()
+    await page.waitForURL(web.resolvedUrls!.local[0]!)
+    await lookup.click()
+    await admin.getByRole("alert").waitFor()
+    await admin.getByLabel("Job ID").fill("")
+    await lookup.click()
+    await admin.getByText("Daily usage",{exact:false}).waitFor()
+    assert.equal(await admin.locator("details").count(),0)
+    await admin.close()
+    const deleted = await context.newPage()
+    await deleted.goto(bookmark)
+    await deleted.getByRole("alert").filter({hasText:"expired"}).waitFor()
+    await deleted.close()
     await button("Format document").waitFor()
     await page.getByLabel("Manuscript").setInputFiles(file("Próba.docx",fixture("AB")))
     const invalid = [

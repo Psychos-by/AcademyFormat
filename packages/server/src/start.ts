@@ -1,3 +1,4 @@
+import { policyFor } from "./pricing.ts"
 import { resolve } from "node:path"
 import { setTimeout as sleep } from "node:timers/promises"
 import { FakeProvider, openAIProvider } from "@academy/intelligence"
@@ -10,9 +11,10 @@ async function start() {
   const provider = mode === "offline" ? new FakeProvider() : openAIProvider({
     apiKey:process.env.OPENAI_API_KEY ?? "",model:process.env.OPENAI_MODEL ?? "",
   })
+  const policy = policyFor(mode==="openai"?process.env.OPENAI_MODEL:undefined,process.env)
   const store = new Store(process.env.DATABASE_URL ? {connectionString:process.env.DATABASE_URL}
     : {host:"/tmp",database:"academyformat"},resolve("private/artifacts"))
-  const app = createApi(store,mode)
+  const app = createApi(store,mode,process.env.ACADEMY_USAGE_KEY)
   let stopping = false
   const stop = () => { stopping = true }
   process.once("SIGINT",stop)
@@ -28,7 +30,7 @@ async function start() {
           await store.cleanup()
           cleanupAt = Date.now()+60_000
         }
-        if (!await workOnce(store,provider)) await sleep(500)
+        if (!await workOnce(store,provider,undefined,policy)) await sleep(500)
       } catch {
         console.error("Worker unavailable. Retrying.")
         await sleep(2000)
@@ -40,6 +42,6 @@ async function start() {
   }
 }
 start().catch(()=>{
-  console.error("Cannot start Format My Work. Check PostgreSQL, port and provider configuration.")
+  console.error("Cannot start Format My Work. Check PostgreSQL, port, usage key, pricing and provider configuration.")
   process.exitCode = 1
 })

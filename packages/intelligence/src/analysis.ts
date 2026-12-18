@@ -20,9 +20,15 @@ export type AnalysisRequest = Context & (
   | { task: "structure", blocks: Preview[] }
   | { task: "requirements", blocks: Segment[], preset: z.infer<typeof Preset> }
 )
+export type TokenUsage = {input:number,cached:number,output:number}
+export interface Meter {
+  beforeRequest(model:string,bytes:number,maxOutput:number):Promise<void>
+  usage(tokens:TokenUsage):void
+}
 export interface AnalysisProvider {
+  readonly model?:string
   readonly version: string
-  analyze(request: AnalysisRequest): Promise<unknown>
+  analyze(request: AnalysisRequest, meter?:Meter): Promise<unknown>
 }
 
 export const StructureResponse = z.strictObject({ assignments: z.array(Assignment).max(64) })

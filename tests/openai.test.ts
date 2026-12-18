@@ -105,3 +105,15 @@ test("resolution accepts only a candidate ID or abstention and an explanation",a
   await expect(provider.analyze(input)).resolves.toEqual(decision)
   await expect(provider.analyze(input)).rejects.toThrow("OpenAI analysis failed")
 })
+
+test("meter captures usage before rejecting incomplete output and ignores invalid counts",async ()=>{
+  const usage = vi.fn()
+  const meter = {beforeRequest:vi.fn(async()=>{}),usage}
+  const responses = [40,101,-1,1.5].map(cached_tokens=>Response.json({
+    status:"incomplete",usage:{input_tokens:100,output_tokens:12,input_tokens_details:{cached_tokens}},
+  }))
+  vi.stubGlobal("fetch",vi.fn(async()=>responses.shift()))
+  for (let i=0;i<4;i++) await expect(provider.analyze(request,meter)).rejects.toThrow()
+  expect(meter.beforeRequest).toHaveBeenCalledTimes(4)
+  expect(usage).toHaveBeenCalledExactlyOnceWith({input:100,cached:40,output:12})
+})

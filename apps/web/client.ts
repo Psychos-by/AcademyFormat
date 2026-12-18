@@ -2,8 +2,8 @@ import type { Report } from "./Summary.tsx"
 
 export type Session = {token:string,provider:"offline"|"openai"}
 type Revision = {id:string,state:string,attempts:number,report:Report}
-type Status = {jobId:string|null,currentId:string|null,changeCount:number,canUndo:boolean}
-export type Snapshot = {current:Revision|null,job:Revision|null,count:number,canUndo:boolean}
+type Status = {filename:string|null,jobId:string|null,currentId:string|null,changeCount:number,canUndo:boolean}
+export type Snapshot = {filename:string|null,current:Revision|null,job:Revision|null,count:number,canUndo:boolean}
 
 export class ApiError extends Error {
   constructor(readonly status:number, message:string) { super(message) }
@@ -31,6 +31,13 @@ async function request(path:string, token:string, body?:object, method=body?"POS
 
 const key = "academy.session"
 export async function connect():Promise<Session> {
+  const job = new URLSearchParams(location.search).get("job")
+  if (job!==null) {
+    if (!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(job)) throw new ApiError(404,"Invalid bookmark")
+    const response = await fetch("/api/bookmarks/"+job,{method:"POST",headers:{"X-Resume":"1"},cache:"no-store"})
+    if (!response.ok) throw new ApiError(response.status,"Cannot open this bookmark.")
+    return response.json()
+  }
   const saved = sessionStorage.getItem(key)
   if (saved) return JSON.parse(saved)
   const session:Session = await (await request("sessions","",{})).json()
@@ -38,7 +45,10 @@ export async function connect():Promise<Session> {
   return session
 }
 
-export function forget() { sessionStorage.removeItem(key) }
+export function forget() {
+  sessionStorage.removeItem(key)
+  history.replaceState(null,"",location.pathname)
+}
 export async function remove(token:string) {
   await request("session",token,undefined,"DELETE")
   forget()
@@ -53,7 +63,7 @@ export async function snapshot(token:string, previous:Revision|null):Promise<Sna
       const job = s.jobId ? await revision(s.jobId) : null
       if (job?.state==="READY") continue
       const current = s.currentId===previous?.id ? previous : s.currentId ? await revision(s.currentId) : null
-      return {job,current,count:s.changeCount,canUndo:s.canUndo}
+      return {filename:s.filename,job,current,count:s.changeCount,canUndo:s.canUndo}
     } catch (e) {
       if (!(e instanceof ApiError && e.status===404)) throw e
     }
@@ -63,10 +73,16 @@ export async function snapshot(token:string, previous:Revision|null):Promise<Sna
 
 export async function submit(token:string, input:object) {
   const body = {...input,requestId:crypto.randomUUID()}
-  try { await request("revisions",token,body) }
+  let response:Response
+  try { response = await request("revisions",token,body) }
   catch (error) {
     if (error instanceof ApiError && error.status<500) throw error
-    await request("revisions",token,body)
+    response = await request("revisions",token,body)
+  }
+  if (!("currentId" in input)) {
+    const {id} = await response.json()
+    history.replaceState(null,"","?job="+id)
+    sessionStorage.removeItem(key)
   }
 }
 

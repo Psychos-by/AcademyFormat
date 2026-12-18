@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto"
 import Fastify, { type FastifyRequest } from "fastify"
 import { z } from "zod"
 import { openManuscript } from "@academy/docx"
@@ -20,11 +21,27 @@ function token(request:FastifyRequest) {
 const revisionId = (request:FastifyRequest) => z.object({id}).parse(request.params).id
 const MiB = 1024*1024
 
-export function createApi(store:Store, provider:"offline"|"openai" = "offline") {
+export function createApi(store:Store, provider:"offline"|"openai" = "offline",usageKey?:string) {
+  if (usageKey!==undefined && !/^[a-zA-Z0-9_-]{32,128}$/.test(usageKey)) throw Error("Invalid usage key")
+  const usageRoute = "/api/admin/usage"
   const app = Fastify({logger:false,bodyLimit:2*MiB,requestTimeout:60_000})
   app.addContentTypeParser("application/octet-stream",{parseAs:"buffer"},(_req,body,done)=>done(null,body))
+  const bookmark = "/api/bookmarks/:id"
   app.addHook("onRequest",async (req,reply) => {
     reply.header("Cache-Control","private, no-store").header("X-Content-Type-Options","nosniff")
+    if (req.routeOptions.url === usageRoute) {
+      const provided = Buffer.from(req.headers.authorization ?? "")
+      const expected = Buffer.from("Bearer "+usageKey)
+      if (!usageKey || provided.length!==expected.length || !timingSafeEqual(provided,expected))
+        throw Error("Unavailable")
+      return
+    }
+    if (req.routeOptions.url === bookmark) {
+      const key = "resume_"+revisionId(req)+"="
+      const cookie = req.headers.cookie?.split(/; */).find(item=>item.startsWith(key))
+      if (!cookie || req.headers["x-resume"] !== "1") throw Error("Unavailable")
+      req.headers.authorization = "Bearer "+cookie.slice(key.length)
+    }
     if (req.routeOptions.url !== "/api/sessions") await store.authorize(token(req))
   })
   app.setErrorHandler((err,_,reply)=>{
@@ -40,9 +57,14 @@ export function createApi(store:Store, provider:"offline"|"openai" = "offline") 
       return reply.code(status).send({error:status === 413 ? "File too large":"Invalid request"})
     return reply.code(500).send({error:"Request failed"})
   })
+  if (usageKey) app.post(usageRoute,{bodyLimit:512},async req=>{
+    const {jobId} = z.strictObject({jobId:id.optional()}).parse(req.body)
+    return store.usageReport(jobId)
+  })
   app.post("/api/sessions",async (_,reply)=>reply.code(201).send({
     token:await store.createSession(),expiresInHours:24,provider,
   }))
+  app.post(bookmark,async req=>({token:token(req),provider}))
   app.delete("/api/session",async (req,reply)=>{
     await store.revoke(token(req))
     return reply.code(204).send()
@@ -85,6 +107,10 @@ export function createApi(store:Store, provider:"offline"|"openai" = "offline") 
       schemaVersion:1,analysisVersion:"analysis-v3",roles:[],rules:[],operations:[],guides,
       request:{notes:input.notes ?? "",filenames},
     },parent,input.requestId)
+    if (!parent) {
+      const secure = req.protocol==="https" || req.headers["x-forwarded-proto"]==="https"
+      reply.header("Set-Cookie",`resume_${job}=${owner}; Path=/api/bookmarks/${job}; HttpOnly; SameSite=Strict; Max-Age=86400${secure?"; Secure":""}`)
+    }
     return reply.code(202).send({id:job})
   })
   app.get("/api/session",async req=>store.status(token(req)))
@@ -104,8 +130,11 @@ export function createApi(store:Store, provider:"offline"|"openai" = "offline") 
     app.get(route+"/"+suffix,async (req,reply)=>{
       const bytes = await store.download(token(req),revisionId(req),kind)
       if (kind === "document") {
+        const {filename} = await store.status(token(req))
+        const name = (filename ?? "document.docx").replace(/\.docx$/i,"_formatMyWork.docx")
+        const encoded = encodeURIComponent(name).replace(/['()*]/g,c=>"%"+c.charCodeAt(0).toString(16))
         reply.type("application/vnd.openxmlformats-officedocument.wordprocessingml.document")
-          .header("Content-Disposition",'attachment; filename="formatted.docx"')
+          .header("Content-Disposition",`attachment; filename="document_formatMyWork.docx"; filename*=UTF-8''${encoded}`)
       } else reply.type("application/pdf")
       return reply.send(bytes)
     })

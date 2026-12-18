@@ -1,7 +1,7 @@
 import { Role, Rule } from "@academy/core"
 import { z } from "zod"
 import {
-  type AnalysisProvider, type AnalysisRequest, StructureResponse, RequirementsResponse,
+  type Meter, type AnalysisProvider, type AnalysisRequest, StructureResponse, RequirementsResponse,
 } from "./analysis.ts"
 
 const endpoint = "https://api.openai.com/v1/responses"
@@ -79,7 +79,13 @@ function decode(task: AnalysisRequest["task"], content: string) {
   return RequirementsResponse.parse(parsed)
 }
 
-async function output(response: Response) {
+const count = z.int().min(0).max(10_000_000)
+const usageSchema = z.object({
+  input_tokens:count,output_tokens:count,
+  input_tokens_details:z.object({cached_tokens:count}),
+}).refine(value=>value.input_tokens_details.cached_tokens<=value.input_tokens)
+
+async function output(response: Response,meter?:Meter) {
   if (!response.ok || !response.body) {
     await response.body?.cancel()
     throw Error()
@@ -99,6 +105,10 @@ async function output(response: Response) {
   } finally {
     await reader.cancel()
   }
+  const raw = JSON.parse(body + decoder.decode())
+  const usage = usageSchema.safeParse(raw?.usage)
+  if (usage.success) meter?.usage({input:usage.data.input_tokens,output:usage.data.output_tokens,
+    cached:usage.data.input_tokens_details.cached_tokens})
   const responseData = z.object({
     status: z.literal("completed"),
     output: z.array(z.union([
@@ -108,7 +118,7 @@ async function output(response: Response) {
         content: z.tuple([z.object({ type: z.literal("output_text"), text: z.string() })]),
       }),
     ])),
-  }).parse(JSON.parse(body + decoder.decode()))
+  }).parse(raw)
   const messages = responseData.output.filter(item => item.type === "message")
   if (messages.length !== 1) throw Error()
   return messages[0]!.content[0].text
@@ -122,22 +132,24 @@ export function openAIProvider({ apiKey, model, timeoutMs = 30_000 }: {
     throw Error("Invalid OpenAI configuration")
   }
   return {
-    version: "openai-v4-" + model,
-    async analyze(request) {
+    model,version: "openai-v4-" + model,
+    async analyze(request,meter) {
       const signal = AbortSignal.timeout(timeoutMs)
       try {
+        const maxOutput = 8192
         const payload = JSON.stringify({
-          model, store: false, max_output_tokens: 8192,
+          model, store: false, max_output_tokens: maxOutput,
           instructions: prompts[request.task], input: JSON.stringify(request),
           text: { format: format(request.task) },
         })
         if (Buffer.byteLength(payload) > maxBytes) throw Error()
+        await meter?.beforeRequest(model,Buffer.byteLength(payload),maxOutput)
         const response = await fetch(endpoint, {
           method: "POST", redirect: "error", signal,
           headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json" },
           body: payload,
         })
-        return decode(request.task, await output(response))
+        return decode(request.task, await output(response,meter))
       } catch {
         // Fetch, parsing and validation exceptions can contain private text or credentials.
         throw Error(signal.aborted ? "OpenAI request timed out" : "OpenAI analysis failed")

@@ -1,3 +1,5 @@
+import { meteredAnalysis } from "./meter.ts"
+import { policyFor } from "./pricing.ts"
 import { createHash } from "node:crypto"
 import { plan } from "@academy/core"
 import { docxCapabilities, openManuscript } from "@academy/docx"
@@ -8,18 +10,27 @@ import { prepareRevision } from "@academy/preview"
 
 const digest = (data:Uint8Array | string) => createHash("sha256").update(data).digest("hex")
 
-export async function workOnce(store:Store, provider:AnalysisProvider, render = prepareRevision) {
+export async function workOnce(store:Store, provider:AnalysisProvider, render = prepareRevision,
+  policy = policyFor(provider.model)) {
   const job = await store.claim()
   if (!job) return false
   const {lease,settings} = job
   const pending = new Map<string,unknown>()
   let stage = "inputs"
+  let finish:Awaited<ReturnType<Store["beginStep"]>>|undefined
+  async function advance(next:string) {
+    await finish?.(true)
+    finish = undefined
+    stage = next
+    if (stage!=="analysis") finish = await store.beginStep(lease,{step:stage,kind:"local"})
+  }
   let active = true
   const heartbeat = setInterval(async () => {
     if (active && !await store.renew(lease).catch(()=>false)) active = false
   },15_000).unref()
   let session:AnalysisSession | undefined
   try {
+    await advance("inputs")
     const req = settings.request
     if (!req) throw Error("Missing request")
     const {original,guides,prior} = await store.inputs(lease)
@@ -34,15 +45,23 @@ export async function workOnce(store:Store, provider:AnalysisProvider, render = 
     })
     const notes = req.notes.split(/\r\n?|\n/).flatMap((text,i)=>text.trim()
       ? [{text,source:{kind:"note",sourceId:digest(job.id),line:i+1}}] : [])
-    stage = "analysis"
+    await advance("analysis")
+    if (prior?.assignments) {
+      const reused = await store.beginStep(lease,{step:"structure",kind:"cache"})
+      await reused(true)
+    }
     session = new AnalysisSession({
       version:provider.version,
       async analyze(input) {
         const scope = input.task === "structure" ? documentId : [job.id,settings.guides,req.notes]
         const key = digest(JSON.stringify(["analysis-v3",provider.version,scope,input]))
         const cached = await store.getCache(lease,key)
-        if (cached !== undefined) return cached
-        const response = await provider.analyze(input)
+        if (cached !== undefined) {
+          const hit = await store.beginStep(lease,{step:input.task,kind:"cache"})
+          await hit(true)
+          return cached
+        }
+        const response = await meteredAnalysis(store,lease,provider,input,policy)
         pending.set(key,response)
         return response
       },
@@ -61,29 +80,32 @@ export async function workOnce(store:Store, provider:AnalysisProvider, render = 
       await store.fail(lease,false,{...report,error:"No applicable changes",stage})
       return true
     }
-    stage = "planning"
+    await advance("planning")
     const operations = plan({schemaVersion:1,documentId,blocks,assignments:analysis.assignments,
       rules:analysis.rules,conflicts:analysis.conflicts,capabilities:docxCapabilities})
-    stage = "formatting"
+    await advance("formatting")
     await store.progress(lease,"FORMATTING",report)
     const candidate = await manuscript.revise(operations)
-    stage = "validation"
+    await advance("validation")
     await store.progress(lease,"VALIDATING",report)
     await manuscript.validate(candidate,operations)
     const expected = digest(candidate)
-    stage = "rendering"
+    await advance("rendering")
     await store.progress(lease,"RENDERING",report)
     const output = await render(manuscript,candidate,operations)
-    if (!active || !await store.renew(lease)) return true
+    if (!active || !await store.renew(lease)) throw Error("Unavailable")
     const before = expected===report.originalHash ? output : await render(manuscript,original,[])
     const {document,preview,...metadata} = output
     if (digest(document)!==expected || metadata.documentHash!==expected || digest(preview)!==metadata.previewHash ||
         digest(before.document)!==report.originalHash || before.documentHash!==report.originalHash ||
         digest(before.preview)!==before.previewHash) throw Error("Artifact mismatch")
-    stage = "publication"
-    if (active) await store.publish(lease,document,preview,{originalPreview:before.preview,
+    await advance("publication")
+    if (!active) throw Error("Unavailable")
+    await store.publish(lease,document,preview,{originalPreview:before.preview,
       report:{...report,operations,...metadata,originalPages:before.pages,originalPreviewHash:before.previewHash}})
+    // Publication settles its step atomically with the READY state.
   } catch {
+    await finish?.(false)
     await store.fail(lease,false,{error:"Revision failed",stage})
   } finally {
     active = false

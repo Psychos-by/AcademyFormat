@@ -172,3 +172,19 @@ Run the demo and browser test with a temporary PostgreSQL cluster, scripted test
 ## D14 — Format My Work public addresses, 2026-12-18
 
 Serve the landing page and application at `https://formatmywork.com/`. Route `/api` to the backend on the same origin so the browser can keep its existing relative URLs. Redirect `www.formatmywork.com` to `https://formatmywork.com`, preserving the path and query. Use `support@formatmywork.com` for customer support once the mailbox is configured and tested.
+
+## D15 — Browser bookmarks, 2026-12-18
+
+Supersedes D13's tab-only recovery for accepted jobs. Use the first accepted revision UUID in `?job=` as a stable reference through adjustments and Undo. Keep filenames and credentials out of the URL. A bookmark opens the current session state, with no access to discarded results.
+
+Keep incomplete uploads in tab storage. On initial submission the API issues a 24-hour HttpOnly, SameSite=Strict cookie scoped to that job's resume endpoint. A same-origin POST with a custom header exchanges the cookie for the existing bearer after session authorization. Server expiry and deletion override cookie lifetime. This allows new tabs without placing tokens in local storage or making the link transferable. Anyone using the same browser profile with the bookmark can resume. Clearing cookies loses access. P14 must forward HTTPS protocol information so the API sets Secure.
+
+Read the validated original filename from the authorized session. Send the suffixed Unicode filename in Content-Disposition so the browser's blob download and direct API download agree.
+
+## D16 — AI usage and limits, 2026-12-18
+
+Count provider requests independently of the successful change counter. The OpenAI adapter reports bounded token metadata before decoding model output. Each outgoing attempt gets a committed row first. An interrupted or unpriced call stays unknown. The ledger records the configured model and price snapshot. Multiply uncached input, cached input and output separately by integer nanodollars per token. Include failed, retried and discarded work. Even a failed document can incur costs. Local steps, offline work and application cache hits have zero AI cost.
+
+Use a short PostgreSQL advisory lock across workers for checking revision, document and UTC-day limits and reserving funds. A post-call check alone could allow concurrent overspending. Release the estimate on settlement using reported usage. Missing usage retains the conservative reservation. An unpriced call blocks later capped work within its scope. Budgets cover estimated spending since metering began. See README for rate sources and limitations.
+
+Migration 004 cascades revision details on cleanup and detaches the anonymous per-session daily counters. No text, filename, credential, prompt or provider response belongs in the ledger. An in-flight settlement can still update anonymous counters after deletion. The admin endpoint accepts a separate operator key, never a student credential. Lookup by any live revision UUID returns only usage metadata from that document, including prior branches. The 30-day view averages by active session because no account identity exists. The key is memory-only in the SPA. Route /usage to the SPA and protect API headers during P14 deployment.

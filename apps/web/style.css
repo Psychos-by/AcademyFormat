@@ -117,3 +117,26 @@ form .primary { width: 100% }
   .result-bar h1 { font-size: 21px }
   .result-bar button { padding: 10px; font-size: 13px }
 }
+.result-bar h1 { min-width: 0; overflow-wrap: anywhere }
+.result-bar button { flex: none }
+body:has(.processing) { overflow: hidden }
+.processing {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: #f6f7fbef;
+  backdrop-filter: blur(5px);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding: 24px;
+  gap: 10px;
+  text-align: center;
+}
+.processing .spinner { color: var(--accent); margin-bottom: 8px }
+.processing strong { font-size: 20px }
+.processing span { color: var(--muted); max-width: 100%; overflow-wrap: anywhere }
+@media (prefers-reduced-motion: reduce) {
+  .spinner { animation: none }
+}

@@ -4,10 +4,10 @@ import { Store } from "@academy/persistence"
 import { createApi, workOnce } from "@academy/server"
 import { temporaryPostgres } from "./postgres.ts"
 
-export async function localServer(provider:AnalysisProvider) {
+export async function localServer(provider:AnalysisProvider,usageKey?:string) {
   const pg = temporaryPostgres()
   const store = new Store(pg.config, pg.root)
-  const app = createApi(store)
+  const app = createApi(store,"offline",usageKey)
   let stopping = false
   let worker:Promise<void> | undefined
   async function run() {

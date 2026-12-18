@@ -34,7 +34,7 @@ test("T10 and T11 storage, lease recovery and restart", async t => {
   pg("start","-o",`-k ${temp} -h '' -p 5432`)
   started = true
   await Promise.all([store.migrate(), store.migrate()])
-  assert.equal(sql("SELECT count(*) FROM migrations"),"3")
+  assert.equal(sql("SELECT count(*) FROM migrations"),"4")
   const a = await store.createSession()
   const b = await store.createSession()
   await store.upload(a,"original",original)

@@ -7,12 +7,12 @@ Read [agent instructions](../AGENTS.md), [scope](MVP.md), [contracts and decisio
 | Field | Current value |
 |---|---|
 | Last update | 2026-12-18 |
-| Phase | P13 and P13c complete locally. P14 ready for formatmywork.com. |
+| Phase | P13 through P13e complete locally. P14 ready for formatmywork.com. |
 | Resume at | P14. Start with a Linux renderer isolation check and Compose configuration for the VPS. Follow the approved public addresses in [D14](ARCHITECTURE.md#d14--format-my-work-public-addresses-2026-12-18). |
 | Next technical decision | Define the Linux worker sandbox, font set and network separation before trusting VPS previews. |
-| Last verification | [P13 evidence](evidence/P13.md). Local T06, T07, T09 and T11 passed. T09 passed again with the Format My Work header and metadata. |
+| Last verification | [P13 evidence](evidence/P13.md). Local T06, T07, T09 and T11 passed. P13e passed local T09 and T13 with synthetic metering, real PostgreSQL and rendering. See 2026-12-18 log. |
 | Blockers | None for starting P14. Arial substitution, synthetic chart fidelity, live provider, Word and Zotero remain release concerns. |
-| Working tree | Local demo uses temporary PostgreSQL. Stop old workers before applying migration 003 to persistent databases. |
+| Working tree | Stop old workers before migration 004. Set ACADEMY_USAGE_KEY for /usage. Demo data disappears on shutdown. Historical usage cannot be backfilled. |
 
 ## How to track work
 
@@ -38,8 +38,10 @@ Use TODO, ACTIVE, BLOCKED or DONE. A TODO row is ready when all dependencies are
 | P13a | DONE | P12 | Implement AI conflict resolution, scoped precedence, active result, confirmed Undo and persistent cumulative change count. Test API and recovery. | [API and recovery](evidence/P13a.md), D12 |
 | P13b | DONE | P13a | Build React upload, progress, read-only summary, original/formatted preview, text requests, count, Undo confirmation and download. Verify T09 in browser. | [Local acceptance](evidence/P13.md), D13 |
 | P13c | DONE | P13 | Prepare the public name and browser identity for formatmywork.com. Check the client build and browser journey. | apps/web, tests/browser.integration.ts, 2026-12-18 branding log |
-| P14 | TODO | P13 | Complete Docker Compose startup for the VPS, documented limits, isolation, expiry, provider disclosure and error handling. Build E, run automated T01–T11 from clean setup and link results. | — |
-| P15 | TODO | P14 | Verify release candidate. Run live synthetic OpenAI checks, desktop Word and Zotero checks, T01–T12, and document limitations. Fill release record below. No release with unverified required cases. | — |
+| P13d | DONE | P13 | Bookmark jobs, display manuscript name, suffix exports and cover processing with a loader. Rerun T09. | D15, tests/browser.integration.ts, 2026-12-18 log |
+| P13e | DONE | P13d | Meter AI calls, enforce configurable budgets and verify private daily and job dashboards with revision and step detail. | D16, tests/{usage,browser}.integration.ts, 2026-12-18 log |
+| P14 | TODO | P13e | Complete Docker Compose startup for the VPS, documented limits, isolation, expiry, provider disclosure and error handling. Build E, run automated T01–T11 and T13 from clean setup and link results. | — |
+| P15 | TODO | P14 | Verify release candidate. Run live synthetic OpenAI checks, desktop Word and Zotero checks, T01–T13, and document limitations. Fill release record below. No release with unverified required cases. | — |
 
 Dependencies allow independent work on guides, rendering and persistence once their contracts exist. If a task grows, split it into numbered subtasks here, retain its parent exit criteria and document remaining work.
 
@@ -56,6 +58,7 @@ Record outcomes per case as PASS, FAIL, BLOCKED or NOT RUN. Link the candidate r
 | T08, T09 — delivery safety and browser journey | NOT RUN | — |
 | T10, T11 — isolation, expiry and recovery | NOT RUN | — |
 | T12 — Word and Zotero | NOT RUN | — |
+| T13 — usage and spending limits | NOT RUN | — |
 
 ## Session log
 
@@ -188,3 +191,19 @@ Append a short entry for every working session. Keep the latest actionable state
 
 - Recorded the approved domain, API path, www redirect and support address in docs/ARCHITECTURE.md D14 and updated the P14 handoff in docs/PLAN.md. Reviewed the diff and ran `git diff --check`. Documentation only, so runtime tests were skipped.
 - DNS, HTTPS, routing and mail delivery remain unconfigured by this work. Next start P14 with the Linux renderer isolation check.
+
+### 2026-12-18 — P13d browser bookmarks and processing feedback
+
+- Updated apps/web/{client.ts,main.tsx,Upload.tsx,style.css}, packages/{server/src/api.ts,persistence/src/index.ts}, tests/{api,browser}.integration.ts, README.md and docs/{MVP,ACCEPTANCE,ARCHITECTURE,PLAN}.md. Preserved the testing summary. No migration needed.
+- `pnpm check` passed strict typing and 150 tests. `pnpm build:web` passed with existing directive warnings. The sandbox denied PostgreSQL shared memory, then native `pnpm test:api` passed. Fixed the Playwright test to use an explicit browser context for multiple tabs. Native `pnpm test:browser` passed T09 with the real local renderer, Unicode downloads, full viewport loader, stable URL, same-profile recovery, cross-profile rejection and deletion. Reviewed the diff and ran `git diff --check`. Skipped standalone renderer and persistence suites because rendering and schema were unchanged. Live AI, Word and Zotero remain release checks.
+- Bookmarks require the original browser cookie and a live session. Stopping the temporary demo invalidates them. Next start P14 with Linux renderer isolation and verify HTTPS forwarding for Secure cookies during proxy setup.
+
+### 2026-12-18 — P13e metering milestone
+
+- Added migration 004, usage storage, worker steps, pricing and Responses metering in packages/{persistence,server,intelligence}. Updated migration count in tests/persistence.integration.ts. `pnpm typecheck` passed. Sandbox blocked PostgreSQL shared memory, then native `pnpm test:api` passed 1/1 with the offline worker. Next verify actual ledger values, budgets and dashboard access with synthetic responses.
+
+### 2026-12-18 — P13e usage and job lookup complete locally
+
+- Updated apps/web/{main.tsx,Usage.tsx,usage.css}, packages/intelligence/src/{analysis,openai}.ts, packages/persistence/{migrations/004.sql,src/index.ts,src/usage.ts}, packages/server/src/{api,start,worker,meter,pricing}.ts, tests/{demo,fixtures/local,openai.test,pricing.test,browser.integration,persistence.integration,usage.integration}.ts, README and docs/{PLAN,MVP,ARCHITECTURE,ACCEPTANCE}.md. Preserved P13d edits. Local T13 PASS with synthetic Responses, discounted input, failed attempts, cache reuse, limits, authorization, deletion and browser lookup. No release candidate.
+- `pnpm check` passed strict typing and 152 tests. `pnpm build:web` passed with existing directive warnings. Native `pnpm test:browser` passed. Native `node --test tests/usage.integration.ts tests/persistence.integration.ts` passed 10/10. Native `node --test tests/usage.integration.ts tests/persistence.integration.ts tests/api.integration.ts tests/browser.integration.ts` passed 11/12 with a fetch EPIPE in the API suite. Native `node --test --test-concurrency=1 tests/api.integration.ts tests/browser.integration.ts tests/persistence.integration.ts tests/usage.integration.ts` passed 12/12. After adding child lookup and unknown-price cases, `pnpm typecheck` and native `node --test tests/usage.integration.ts` passed. Reviewed diffs and ran `git diff --check`. Skipped standalone preview tests because rendering was unchanged and exercised by integration tests. No live OpenAI charges, VPS, Word or Zotero checks.
+- Usage is estimated. Missing metadata holds reservations. The parallel HTTP failure did not reproduce serially. Next start P14 with Linux renderer isolation, then configure private operator access and verify pricing against live synthetic calls before release.
