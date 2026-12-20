@@ -108,7 +108,7 @@ export function createApi(store:Store, provider:"offline"|"openai" = "offline",u
     if (new Set(guides).size !== guides.length) throw new BadInput("Duplicate input")
     const filenames = await store.guideNames(owner,guides)
     const job = await store.enqueue(owner,{
-      schemaVersion:1,analysisVersion:"analysis-v3",roles:[],rules:[],operations:[],guides,
+      schemaVersion:1,analysisVersion:"analysis-v4",roles:[],rules:[],operations:[],guides,
       request:{preset,notes:input.notes ?? "",filenames},
     },parent,input.requestId)
     if (!parent) {

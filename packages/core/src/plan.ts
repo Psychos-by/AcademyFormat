@@ -67,7 +67,7 @@ export function plan(input: unknown): Operation[] {
     keys.add(key)
     ids.add(ruleId)
     operations.push({ type: "applyProperty", documentId: data.documentId, rule,
-      ...(feature==="pageBreakBefore" && rule.value===false && (role==="heading2" || role==="heading3") &&
+      ...(feature==="pageBreakBefore" && rule.value===false && /^heading[123]$/.test(role) &&
         breakBefore.has(target) ? {removeBreakId:breakBefore.get(target)!} : {}),
       ...(feature==="firstLineMm" && proseRoles.has(role) ? {normalizeIndent:true as const} : {}) })
   }

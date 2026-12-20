@@ -18,7 +18,8 @@ function verifyDocument(bytes:Uint8Array,size:number,minimal:boolean,italic=fals
   const {doc} = inspect(bytes)
   const paragraphs = Array.from(doc.getElementsByTagName("w:p"))
   const run = (text:string) => paragraphs.find(p=>p.textContent===text)!.getElementsByTagName("w:r")[0]!
-  assert.equal(run("Analiza wyników.").getElementsByTagName("w:sz")[0]?.getAttribute("w:val"),String(2*size))
+  assert.equal(run("Zażółć gęślą jaźń.Powierzchnia 2 m2").getElementsByTagName("w:sz")[0]?.getAttribute("w:val"),String(2*size))
+  assert.notEqual(run("Analiza wyników.").getElementsByTagName("w:sz")[0]?.getAttribute("w:val"),"28")
   assert.equal(run("Tabela 1. Wyniki").getElementsByTagName("w:i").length,Number(italic))
   const grid = doc.getElementsByTagName("w:tblBorders")[0]!
   for (const edge of ["left","right","top","bottom","insideH","insideV"]) {
@@ -221,7 +222,9 @@ test("T09 browser journey with real previews, changes, Undo and current-only dow
     await admin.setViewportSize({width:390,height:844})
     assert.ok(await admin.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
     await change("apa7",4)
-    await visible("APA 7 · v4")
+    await visible("APA 7 · v5")
+    await page.getByText("Document structure",{exact:true}).click()
+    await visible("Ordinary paragraphs by section")
     await download(14,true)
     page.once("dialog",dialog=>dialog.accept())
     await button("Delete session").click()
@@ -273,7 +276,7 @@ test("T09 browser journey with real previews, changes, Undo and current-only dow
     await standard.selectOption("apa7-pl")
     await button("Format document").click()
     await count(0)
-    await visible("Polish APA 7 · v4")
+    await visible("Polish APA 7 · v5")
     await page.getByText("Manual checks for this standard").click()
     await visible("Polish adaptation")
     await screenshots("standard")
@@ -281,7 +284,7 @@ test("T09 browser journey with real previews, changes, Undo and current-only dow
     await page.getByLabel("Request changes").fill("14 pt body")
     await button("Apply changes").click()
     await count(1)
-    await visible("Polish APA 7 · v4")
+    await visible("Polish APA 7 · v5")
     await download(14,true)
     assert.deepEqual(errors,[])
   } finally {

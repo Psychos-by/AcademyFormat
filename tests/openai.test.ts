@@ -160,3 +160,22 @@ test.each([
   await expect(failure).rejects.toMatchObject({code})
   await expect(failure).rejects.not.toThrow(apiKey)
 })
+
+test("T07 general prose, main chapters and heading groups have distinct request targets",async()=>{
+  const proposals = ["prose","mainText","headings"].map((target,i)=>({
+    id:"s"+i,target,feature:"alignment",value:"justify",
+  }))
+  const text = JSON.stringify({proposals,presets:[],warnings:[]})
+  const mock = vi.fn<typeof fetch>().mockResolvedValue(Response.json({
+    ...success,output:[{...message,content:[{type:"output_text",text}]}],
+  }))
+  vi.stubGlobal("fetch",mock)
+  const result = await provider.analyze({task:"requirements",preset:"custom",before:"",after:"",
+    blocks:proposals.map(p=>({id:p.id,text:p.target}))})
+  expect(result).toMatchObject({proposals:[{target:"prose"},{target:"body"},{target:"headings"}]})
+  const schema = JSON.parse(String(mock.mock.calls[0]![1]!.body)).text.format.schema
+  const targets = schema.properties.proposals.items.anyOf.find((p:{properties:{feature:{enum:string[]}}})=>
+    p.properties.feature.enum.includes("alignment")).properties.target.enum
+  expect(targets).toEqual(expect.arrayContaining(["prose","mainText","headings","introduction","conclusions"]))
+  expect(targets).not.toContain("body")
+})

@@ -82,13 +82,13 @@ test("a table interrupts the post-heading scope and a missing match cannot broad
   expect(result.unmatched).toHaveLength(1)
 })
 
-test("T06 an independent v4 profile controls DOCX typography and keeps unrelated shading and borders",async()=>{
+test("T06 an independent v5 profile controls DOCX typography and keeps unrelated shading and borders",async()=>{
   const original = replace(fixture("B"),s=>s.replace("</w:tcPr>",'<w:shd w:fill="AAFFAA"/></w:tcPr>'))
   const doc = await openManuscript(original)
   const table = doc.blocks.find(b=>b.kind==="table")!
   const assignments = doc.blocks.map(({id},i)=>({id,role:i===0?"body":id===table.id?"dataTable":"unknown"}))
   const profile:Profile = {
-    id:"lab",version:"v4",label:"Lab",option:"Lab",description:"",aliases:[],
+    id:"lab",version:"v5",label:"Lab",option:"Lab",description:"",aliases:[],
     rules:{body:{fontFamily:"Arial",fontSizePt:10,color:"2468AC",firstLineMm:0},
       dataTable:{tableText:{all:{fontFamily:"Courier New",fontSizePt:9}}}},
   }
@@ -139,7 +139,7 @@ test("T02 T07 standalone section titles get heading formatting before the first-
     corrections:[{id:doc.blocks[0]!.id,role:"body"}]})
   expect(corrected.assignments[0]!.role).toBe("body")
   expect(result.assignments.slice(0,7).map(a=>a.role)).toEqual([
-    "heading1","conclusions","body","heading1","contents","quote","titlePage",
+    "heading1","conclusions","conclusions","heading1","contents","quote","titlePage",
   ])
   const change = await session.analyze({...doc,previousRoles:result.assignments,prior:result.rules,
     requirements:[{source,text:"Pierwszy akapit po tytułach musi być bez wcięcia"}]})
@@ -176,4 +176,46 @@ test("T02 explicit page start overrides the subsection default",async()=>{
   const ops = plan({schemaVersion:1,documentId:doc.documentId,blocks:doc.blocks,assignments:result.assignments,
     capabilities:docxCapabilities,rules,conflicts:[]})
   expect(xml(await doc.revise(ops))).toContain(page)
+})
+
+test("T02 T07 section inheritance, numbering, scope precedence and preservation on a revision",async()=>{
+  const content = [text("Cover"),text("Wstęp"),text("Intro."),text("1. Aim"),text("Main."),
+    text("1. List item"),page,text("2. Method"),text("More."),text("2.1 Detail"),text("2.1.1 Notes"),
+    text("Quote"),text("Podsumowanie"),text("End."),text("More conclusions."),text("Bibliografia"),
+    text("Reference"),text("Appendix"),text("Supplement.")]
+  const labels = ["titlePage","heading1","body","heading2","introduction","list","unknown","heading2",
+    "body","heading1","heading2","quote","conclusions","body","conclusions","heading1","body","heading1","body"]
+  const {doc,result} = await sections(content,labels)
+  expect(result.classification.slice(0,content.length).map(c=>[c.section,c.blockRole])).toEqual([
+    ["titlePage","titlePage"],["introduction","heading1"],["introduction","paragraph"],
+    ["body","heading1"],["body","paragraph"],["body","list"],["body","unknown"],["body","heading1"],
+    ["body","paragraph"],["body","heading2"],["body","heading3"],["body","quote"],
+    ["conclusions","heading1"],["conclusions","paragraph"],["conclusions","paragraph"],
+    ["bibliography","heading1"],["bibliography","reference"],["appendix","heading1"],["appendix","paragraph"],
+  ])
+  const provider = new FakeProvider(()=>({warnings:[],proposals:[
+    {id:"s1",target:"prose",feature:"alignment",value:"justify"},
+    {id:"s1",target:"prose",feature:"fontSizePt",value:11},
+    {id:"s1",target:"introduction",feature:"fontSizePt",value:13},
+    {id:"s1",target:"headings",feature:"color",value:"123456"},
+  ]}))
+  const change = await new AnalysisSession(provider).analyze({...doc,previousRoles:result.assignments,
+    prior:result.rules,requirements:[{source,text:"Justify prose, 11pt except introduction 13pt. Color headings."}]})
+  expect(change.classification).toEqual(result.classification)
+  expect(provider.calls.structure).toBe(0)
+  expect(provider.resolutionCalls).toBe(0)
+  const ops = plan({schemaVersion:1,documentId:doc.documentId,blocks:doc.blocks,assignments:change.assignments,
+    capabilities:docxCapabilities,rules:change.rules,conflicts:[]})
+  const bytes = await doc.revise(ops)
+  expect(xml(bytes)).not.toContain(page)
+  const ps = xml(bytes).split("<w:p>").slice(1)
+  expect(ps.filter(p=>p.includes('w:jc w:val="both"'))).toHaveLength(6)
+  expect(ps[2]).toContain('w:sz w:val="26"')
+  expect(ps[6]).toContain('w:pStyle w:val="Heading1"')
+  expect(ps[6]).toContain('w:jc w:val="center"')
+  expect(ps[6]).toContain('w:color w:val="123456"')
+  for (const i of [4,7,12,13,17]) {
+    expect(ps[i]).toContain('w:jc w:val="both"')
+    expect(ps[i]).toContain('w:sz w:val="22"')
+  }
 })

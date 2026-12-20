@@ -187,15 +187,17 @@ test("P13a native API and worker", async t=>{
   await workOnce(store,provider)
   const baseResult = await get(b,selected)
   assert.equal(baseResult.report.standard.id,"apa7")
-  const bodySize = (result:typeof ready)=>result.report.rules.find((r:{feature:string,target:string})=>
-    r.feature==="fontSizePt" && result.report.assignments.some((a:{id:string,role:string})=>a.id===r.target && a.role==="body"))
-  assert.equal(bodySize(baseResult).value,14)
-  assert.equal(bodySize(baseResult).source.kind,"guide")
+  const sectionSize = (result:typeof ready,section:string)=>result.report.rules.find((r:{feature:string,target:string})=>
+    r.feature==="fontSizePt" && result.report.assignments.some((a:{id:string,role:string})=>a.id===r.target && a.role===section))
+  assert.equal(sectionSize(baseResult,"introduction").value,14)
+  assert.equal(sectionSize(baseResult,"introduction").source.kind,"guide")
+  assert.equal(sectionSize(baseResult,"abstract").value,12)
+  assert.equal(sectionSize(baseResult,"abstract").source.kind,"preset")
   const corrected = await submit(b,{currentId:baseResult.id,notes:"Font 12"})
   await workOnce(store,provider)
   const correction = await get(b,corrected)
-  assert.equal(bodySize(correction).value,12)
-  assert.equal(bodySize(correction).source.kind,"note")
+  assert.equal(sectionSize(correction,"introduction").value,12)
+  assert.equal(sectionSize(correction,"introduction").source.kind,"note")
   assert.equal(correction.report.standard.id,"apa7")
   await request(b,"session",204)
 

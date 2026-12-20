@@ -9,6 +9,7 @@ export type Profile = {
   label:string
   option:string
   aliases:readonly string[]
+  numberedChapterPageBreak?:boolean
   description:string
   review?:{sources:{label:string,url:string}[], checks:Record<string,string[]>}
   rules:Partial<Record<z.infer<typeof Role>,Settings>>
@@ -36,10 +37,10 @@ const common = {
 } satisfies Profile["rules"]
 const description = "Defaults include Times New Roman 12 pt and double spacing. Review manual checks, including citations and page numbering, after formatting."
 export const profiles = [
-  {id:"apa7",version:"v4",label:"APA 7",option:"APA 7",aliases:["apa7","apa 7"],description,
+  {id:"apa7",version:"v5",numberedChapterPageBreak:false,label:"APA 7",option:"APA 7",aliases:["apa7","apa 7"],description,
     review:apaReview("apa7"),rules:{...common,section:{paperSize:"Letter",
       marginTopMm:25.4,marginBottomMm:25.4,marginLeftMm:25.4,marginRightMm:25.4}}},
-  {id:"apa7-pl",version:"v4",label:"Polish APA 7",option:"APA 7 (Polish)",aliases:["apa7-pl"],description,
+  {id:"apa7-pl",version:"v5",numberedChapterPageBreak:false,label:"Polish APA 7",option:"APA 7 (Polish)",aliases:["apa7-pl"],description,
     review:apaReview("apa7-pl"),rules:{...common,footnote:paragraph,section:{
       marginTopMm:25,marginBottomMm:25,marginLeftMm:25,marginRightMm:25}}},
 ] as const satisfies readonly Profile[]

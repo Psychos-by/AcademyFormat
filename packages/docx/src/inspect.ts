@@ -20,6 +20,7 @@ type Detail = {
   style?: string
   fields?: number
   images?: number
+  numberedList?: boolean
 }
 type Anchor = {part: string, element: Element}
 const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex")
@@ -73,6 +74,7 @@ function inventory(pkg: Awaited<ReturnType<typeof readPackage>>) {
       if (position && kind !== "table") detail.position = {...position}
       if (kind === "paragraph") {
         if (standaloneBreak(el)) block.standalonePageBreak = true
+        if (descendants(el,"numPr").length) detail.numberedList = true
         const content = descendants(el,"*")
         detail.text = content.map(node => {
           if (node.localName === "t") return node.textContent
@@ -439,6 +441,8 @@ function verifyFormatting(node:Element,rule:Rule) {
   if (rule.feature==="headingLevel") {
     if (!read("pPr/pStyle")) throw Error("Missing native heading")
     check(read("pPr/outlineLvl"),rule.value-1)
+  } else if (rule.feature==="alignment" && node.localName==="p") {
+    check(read("pPr/jc"),rule.value==="justify" ? "both" : rule.value)
   } else if (rule.feature==="firstLineMm") {
     check(read("pPr/ind",rule.value<0?"hanging":"firstLine"),Math.abs(Math.round(rule.value*1440/25.4)))
   } else if (rule.feature==="color") check(read("pPr/rPr/color"),rule.value.toUpperCase())

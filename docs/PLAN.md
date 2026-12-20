@@ -7,12 +7,12 @@ Read [agent instructions](../AGENTS.md), [scope](MVP.md), [contracts and decisio
 | Field | Current value |
 |---|---|
 | Last update | 2026-12-20 |
-| Phase | P13p complete locally. APA v4 handles isolated subsection breaks and standalone titles. P13m original failure unconfirmed. P13l remains blocked. P13j and P14 ready. |
-| Resume at | Exercise standalone headings and afterHeading with synthetic live examples in P13m. Then use R02 heading boundaries for the P13j TOC fixture. P14 Linux isolation is independent. |
+| Phase | P13q complete locally. APA v5 and semantic sections verified with offline replay. P13m original failure unconfirmed. P13l remains blocked. P13j and P14 ready. |
+| Resume at | Exercise prose, mainText, headings and afterHeading with synthetic live examples in P13m. Then use R02 heading boundaries for the P13j TOC fixture. P14 Linux isolation is independent. |
 | Next technical decision | Define the Linux worker sandbox, font set and network separation before trusting VPS previews. |
-| Last verification | P13p passed 189 offline tests, 7 native integration tests, web build and a local DOCX/PDF replay. See 2026-12-20 log. Release checks remain NOT RUN. |
+| Last verification | P13q passed 193 offline tests, 16 native integration tests across runs, web build and a local DOCX/PDF replay. See 2026-12-20 log. Release checks remain NOT RUN. |
 | Blockers | Full APA Publication Manual unavailable for P13l. Earlier synthetic probes returned 429, later local live structure calls succeeded. Word, Zotero and Linux font fidelity remain unverified. |
-| Working tree | Client built locally. Restart the API/worker and submit a fresh job to use v4. No migration. Preserve old job history. |
+| Working tree | Client built locally. Restart the API/worker and submit a fresh job to use v5. No migration. Preserve old job history. |
 
 ## How to track work
 
@@ -47,6 +47,7 @@ Use TODO, ACTIVE, BLOCKED or DONE. A TODO row is ready when all dependencies are
 | P13i | DONE | P13h | Resolve standalone apa7 instructions and add missing TOC generation to release scope. | D18, 2026-12-18 log |
 | P13j | TODO | P13i | Before release, generate a missing native Word TOC from headings 1–3 on explicit request or guide requirement. Preserve manual and existing contents, validate generated fields and PDF pagination, warn on ambiguity and verify refresh in Word. | T05, T12 |
 | P13k | DONE | P13i | Optional APA standard selection, expanded versioned rules and manual checks, guide and correction precedence. | D19, 2026-12-18 log |
+| P13q | DONE | P13p | Separate section context from block roles, reconcile heading depth and apply grouped formatting with scoped exceptions. | D24, tests/consistency.test.ts, 2026-12-20 log |
 | P13p | DONE | P13o | Correct standalone section labels and remove redundant subsection page breaks with preservation checks. | D23, tests/consistency.test.ts, 2026-12-20 replay |
 | P13o | DONE | P13n | Centralize configurable standards and prove independent formatting using a non-APA profile. | D22, tests/consistency.test.ts, 2026-12-20 log |
 | P13n | DONE | P13k | Normalize APA prose and native headings, infer simple headers and verify borders, scope post-heading corrections, validate manual indentation and report residual layout issues. Test synthetic DOCX and rendered output. | D21, tests/consistency.test.ts, 2026-12-20 replay |
@@ -290,3 +291,10 @@ Append a short entry for every working session. Keep the latest actionable state
 - Updated packages/{core,docx,instructions,intelligence}, tests/{consistency.test,presets.test,browser.integration}.ts, README and docs/{PLAN,MVP,ACCEPTANCE,ARCHITECTURE}.md. Added initial label reconciliation, versioned prompt, APA v4 and guarded break removal. Preserved historical assignments and explicit overrides.
 - `pnpm check` passed type checking and 189 tests. `pnpm build:web` passed with existing directive warnings. `node --test --test-concurrency=1 tests/browser.integration.ts tests/api.integration.ts tests/preview.integration.ts` passed 7 tests outside the outer sandbox after PostgreSQL shared memory and LibreOffice conversion were blocked inside it. Reviewed diff and ran `git diff --check`.
 - Private local replay via Node using stored assignments and successful correction semantics removed two isolated breaks, verified Heading 1, retained 16 justified paragraphs and rendered four pages without missing fonts or sparse-page warnings. Review copies stay under session cleanup. No database changes. Mixed-content breaks are intentionally preserved. No live model or desktop Word run. Next verify the new prompt on synthetic examples in P13m. The earlier failed correction lacks a specific validation error.
+
+### 2026-12-20 — P13q semantic sections, heading hierarchy and prose groups
+
+- Committed prior P13p work as 4d4a0c5. Added packages/intelligence/src/structure.ts and updated packages/{intelligence,instructions,server,docx,core}, apps/web/Summary.tsx, tests/{analysis.test,consistency.test,openai.test,presets.test,api.integration,browser.integration,fixtures/provider}.ts, README and docs/{PLAN,MVP,ACCEPTANCE,ARCHITECTURE}.md. APA v5, analysis v4 and provider v9 separate section membership from block type. Reuse accepted assignments on follow-up.
+- `pnpm check` passed strict typing and 193 offline tests. `pnpm build:web` passed with existing directive warnings. `node --test --test-concurrency=1 tests/browser.integration.ts tests/api.integration.ts tests/preview.integration.ts tests/persistence.integration.ts` passed 14 preview and persistence checks. The scripted fixture had targeted abstract text as body. Updated the demo to apply general prose rules to the introduction and check that abstract settings stay separate. `node --test --test-concurrency=2 tests/browser.integration.ts tests/api.integration.ts` passed the browser including structure summary, downloads and Undo. The API assertion still expected body and was changed to check both introduction and abstract. `node --test tests/api.integration.ts` then passed. Reviewed diffs and ran `git diff --check` successfully.
+- Offline replay used stored structure predictions from the original with equivalent short justification and post-heading requests. Confirmed 16 justified paragraphs including both conclusion paragraphs, six centered major headings, two left-aligned subheadings, two isolated breaks removed, four rendered pages and no missing fonts. Review copies are private and subject to session cleanup. No changes to saved revisions or original files.
+- Skipped live model and desktop Word checks. Mixed natural-language requests and unusual section names still depend on model interpretation. Next verify new targets with synthetic live examples in P13m.

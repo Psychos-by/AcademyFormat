@@ -9,7 +9,8 @@ export type Report = {
   stage?: string
   rules: Rule[]
   assignments: { id: string, role: string }[]
-  outline: { id: string, kind: string, text?: string }[]
+  classification?: { id: string, section: string | null, blockRole: string }[]
+  outline: { id: string, kind: string, text?: string, protected?: boolean }[]
   decisions: { target: string, feature: string, candidates: Rule[], ruleId: string | null, reason: string }[]
   guides: { sourceId: string, filename: string }[]
   guideWarnings: { page: number }[][]
@@ -59,6 +60,16 @@ export function Summary({ report }: { report: Report }) {
   const roles = new Map(report.assignments.map(a => [a.id, a.role]))
   const blocks = new Map(report.outline.map((b, i) => [b.id,
     label(b.kind) + " · block " + (i + 1) + (b.text ? " — " + b.text : "")]))
+  const outline = new Map(report.outline.map(b=>[b.id,b]))
+  const structure:string[] = []
+  const counts = new Map<string,number>()
+  for (const {id,section,blockRole} of report.classification ?? []) {
+    const block = outline.get(id)
+    if (!block || block.protected || !section) continue
+    const name = section==="body" ? "Main text" : label(section)
+    if (blockRole==="paragraph") counts.set(name,(counts.get(name) ?? 0)+1)
+    if (/^heading[123]$/.test(blockRole)) structure.push(name+" · "+label(blockRole)+" — "+(block.text ?? ""))
+  }
   const guides = new Map(report.guides.map(g => [g.sourceId, g.filename]))
   function source(s: Rule["source"]) {
     switch (s.kind) {
@@ -105,6 +116,12 @@ export function Summary({ report }: { report: Report }) {
         {report.standard.sources.map(s=><p key={s.url}><a href={s.url} target="_blank" rel="noreferrer">{s.label}</a></p>)}
       </details>
     </div>}
+    {(structure.length>0 || counts.size>0) && <details>
+      <summary>Document structure</summary>
+      {counts.size>0 && <p>Ordinary paragraphs by section<br/>
+        {[...counts].map(([name,n])=>name+" ("+n+")").join(" · ")}</p>}
+      {structure.length>0 && <Rows items={structure} />}
+    </details>}
     {settings.length ? <Rows items={settings} /> : <p>No formatting rules applied.</p>}
     {choices.size > 0 && <><h3>Conflicting instructions</h3><Rows items={[...choices]} /></>}
     {notices.size > 0 && <><h3>Check before submitting</h3><Rows items={[...notices]} /></>}

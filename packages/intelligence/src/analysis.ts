@@ -1,3 +1,4 @@
+import { classify } from "./structure.ts"
 import { createHash } from "node:crypto"
 import {
   CompoundPatch, proseRoles, captionRoles, sectionFeatures, Assignment, Block, Feature, Role, Rule, SourceLocation, StableId, plan,
@@ -8,10 +9,11 @@ import { z } from "zod"
 
 const position = z.strictObject({ table: z.int().positive(), row: z.int().positive(), column: z.int().positive() })
 const Detail = z.object({
-  id: StableId, text: z.string().optional(), style: z.string().optional(), position: position.optional(),
+  id: StableId, text: z.string().optional(), numberedList:z.boolean().optional(), style: z.string().optional(), position: position.optional(),
   parentId: StableId.optional(), fields: z.int().nonnegative().optional(), images: z.int().nonnegative().optional(),
 })
 
+export type BlockDetail = z.infer<typeof Detail>
 type Context = { before: string, after: string }
 type Segment = { id: string, text: string, table?: number, row?: number, column?: number }
 type Preview = Omit<z.infer<typeof Detail>, "text"> & Segment & { kind: string }
@@ -63,7 +65,7 @@ export const StructureResponse = z.strictObject({ assignments: z.array(Assignmen
 export const Decision = z.strictObject({ruleId:StableId.nullable(),reason:z.string().trim().min(1).max(256)})
 export const RequirementsResponse = z.strictObject({
   presets:z.array(z.strictObject({id:StableId,name:ProfileId})).max(64).default([]),
-  proposals: z.array(z.strictObject({ id: StableId, target: z.enum([...Role.options,"afterHeading"]), feature: Feature, value: z.unknown() })).max(256),
+  proposals: z.array(z.strictObject({ id: StableId, target: z.enum([...Role.options,"prose","headings","afterHeading"]), feature: Feature, value: z.unknown() })).max(256),
   warnings: z.array(z.strictObject({ id: StableId, reason: z.string().trim().min(1).max(256) })).max(128),
 })
 
@@ -118,9 +120,6 @@ function validateRoles(input: Parsed, assignments: Roles) {
     assignments, capabilities: {}, conflicts: [], rules: [] })
 }
 
-// Match the entire paragraph, never the truncated preview sent to the model.
-const sectionLabel = /^(?:\d+[.)]? +)?(?:podsumowanie|wnioski(?: końcowe)?|zakończenie|wstęp|wprowadzenie|bibliografia|materiały źródłowe|literatura|introduction|conclusions?|references|bibliography):?$/iu
-
 function requirements(input: Parsed) {
   const sources = new Map<string,z.infer<typeof SourceLocation>>()
   const seen = new Set<string>()
@@ -141,6 +140,12 @@ function requirements(input: Parsed) {
     // Recognize a complete standalone correction even if the provider would
     // flatten the condition. Mixed instructions still go through analysis.
     const normalized = text.trim().toLowerCase().normalize("NFD").replace(/\p{M}/gu,"").replaceAll("ł","l")
+    const justify = /^(?:justify (?:the )?(?:text|prose|paragraphs)|wyjustuj (?:tekst|akapity)|justowanie (?:tekstu|akapitow))[.!]?$/
+    if (source.kind==="note" && justify.test(normalized)) {
+      localTexts.set(key,text)
+      scoped.push({target:"prose",ruleId:key,source,feature:"alignment",value:"justify"})
+      continue
+    }
     const noIndent = /^(?:w akapitach|pierwszy akapit|akapit|akapity) po (?:tytulach|naglowkach|tytule|naglowku) (?:nie musi byc|(?:musi byc )?bez) wciecia[.!]?$/
     if (source.kind==="note" && noIndent.test(normalized)) {
       localTexts.set(key,text)
@@ -242,7 +247,7 @@ export class AnalysisSession {
     if (overrides.some(rule => !ids.has(rule.target)) || corrections.some(role => !ids.has(role.id))) reject()
     const structure = chunks(previews)
     const { groups, sources, shorthand, scoped:local, localTexts } = requirements(input)
-    const version = ["analysis-v3", this.#provider.version]
+    const version = ["analysis-v4", this.#provider.version]
     // Header confirmations and protection choices are local, never provider inputs.
     const structureKey = hash([version, documentId, previews,input.previousRoles])
     const requirementsKey = hash([version, preset, input.requirements])
@@ -309,29 +314,17 @@ export class AnalysisSession {
     const [model, readingResult] = structuredClone(await Promise.all([roles,reading]))
     this.#active()
     const {segments,patches,...extracted} = readingResult
-    const corrected = new Map(corrections.map(a => [a.id,a]))
-    if (corrected.size !== corrections.length) reject()
-    const byId = new Map(blocks.map((block,i)=>[block.id,i]))
-    const assignments = model.map(a => {
-      const assignment = corrected.get(a.id) ?? { ...a }
-      const i = byId.get(a.id)!
-      const detail = details[i]!
-      if (!input.previousRoles && !corrected.has(a.id) && blocks[i]!.standalonePageBreak &&
-          proseRoles.has(a.role)) assignment.role = "unknown"
-      if (!input.previousRoles && !corrected.has(a.id) && blocks[i]!.kind==="paragraph" && !blocks[i]!.protected &&
-          !detail.fields && !detail.images && !detail.parentId && !/^(?:TOC|Heading[23])/i.test(detail.style ?? "") &&
-          (proseRoles.has(a.role) || a.role==="bibliography" || a.role==="unknown") &&
-          sectionLabel.test(detail.text?.normalize("NFC").trim() ?? "")) assignment.role = "heading1"
-      corrected.delete(a.id)
-      return assignment
-    })
-    if (corrected.size) reject()
+    if (new Set(corrections.map(a=>a.id)).size!==corrections.length) reject()
+    const {classification,assignments,numberedChapters} = classify(blocks,details,model,corrections,!!input.previousRoles)
     validateRoles(input,assignments)
     // Refuse a pathological Cartesian expansion before allocating per-target copies.
     const counts = new Map<string,number>()
     for (const {role} of assignments) counts.set(role, (counts.get(role) ?? 0) + 1)
     const proposals = [...extracted.templates,...patches]
     counts.set("caption",[...captionRoles].reduce((n,r)=>n+(counts.get(r) ?? 0),0))
+    counts.set("prose",assignments.filter(a=>proseRoles.has(a.role)).length)
+    counts.set("afterHeading",counts.get("prose")!)
+    counts.set("headings",assignments.filter(a=>/^heading[123]$/.test(a.role)).length)
     if (blocks.length * proposals.length > 5_000_000 ||
         proposals.reduce((sum,t) => sum + (counts.get(t.target) ?? 0), 0) > 200_000)
       throw Error("Analysis limit exceeded")
@@ -343,7 +336,7 @@ export class AnalysisSession {
       reason:"Conflicting formatting standards. No new standard applied."})
     else if (preset!=="custom" && standard!==preset) extracted.warnings.push({source:extracted.presets[0]!.source,
       reason:"The requested standard overrides the selected base."})
-    const defaults = presetRules(standard,blocks,assignments)
+    const defaults = presetRules(standard,blocks,assignments,undefined,numberedChapters)
     const key = (rule:Rule)=>rule.target+":"+rule.feature
     // A follow-up asking for a base style must retain explicit settings.
     const retained = standard==="custom" ? input.prior : input.prior.filter(r=>r.source.kind!=="preset")
@@ -363,7 +356,12 @@ export class AnalysisSession {
     for (const patch of incomplete) {
       extracted.warnings.push({source:patch.source,reason:"No complete prior setting for this target"})
     }
-    const resolution = resolveRules([...base,...scoped.rules,...overrides])
+    // A named section or heading level takes precedence over a group in the same request.
+    const group = (rule:Rule)=>["prose","headings"].includes(origins.get(rule.ruleId)!.target)
+    const specific = new Set(scoped.rules.filter(r=>!group(r)).map(key))
+    const superseded = scoped.rules.filter(r=>group(r) && specific.has(key(r)))
+    const resolution = resolveRules([...base,...scoped.rules.filter(r=>!group(r) || !specific.has(key(r))),...overrides])
+    resolution.overridden.push(...superseded)
     const pending = new Map(resolution.pending.map(r=>[r.ruleId,r]))
     const texts = new Map(groups.flatMap(g=>g.blocks.map(b=>[b.id,b.text] as const)))
     const decisions = []
@@ -393,7 +391,7 @@ export class AnalysisSession {
       .map(r=>r.target))
     const tableDefaults = base.filter(r=>r.feature==="tableText" && changedTables.has(r.target))
     const rules = mergeChanges([...tableDefaults,...retained],resolution.rules)
-    return { documentId, structureKey, requirementsKey, model, corrections, assignments,
+    return { documentId, structureKey, requirementsKey, model, corrections, assignments, classification,
       ...extracted, ...resolution, applied:resolution.rules.length, rules, decisions, conflicts:[], pending:[],
       skipped: [...defaults.skipped,...scoped.skipped],
       standard:defaults.review, unmatched:scoped.unmatched, unsupported: defaults.unsupported }

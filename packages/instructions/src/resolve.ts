@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { captionRoles, safeTitleSetting, CompoundPatch, Conflict, PlanningInput, Role, Rule, plan } from "@academy/core"
+import { proseRoles, captionRoles, safeTitleSetting, CompoundPatch, Conflict, PlanningInput, Role, Rule, plan } from "@academy/core"
 import { z } from "zod"
 
 // The server supplies source kinds. Only confirmed user decisions are overrides.
@@ -64,11 +64,14 @@ export function expandRoleRules(input: unknown, blocks: unknown, assignments: un
     ...(context?.patches ?? []).map(rule=>({rule,patch:true as const}))]
   for (const proposal of proposals) {
     const conditional = proposal.rule.target==="afterHeading" && proposal.rule.feature==="firstLineMm"
-    const role = conditional ? "body" : Role.parse(proposal.rule.target)
+    const scope = proposal.rule.target
+    const role = conditional || scope==="prose" || scope==="headings" ? scope : Role.parse(scope)
     let matched = false
     for (const block of inventory.blocks) {
       const assigned = roles.get(block.id)!
       const matches = conditional ? context?.afterHeading?.has(block.id) :
+        role==="prose" ? proseRoles.has(assigned) :
+        role==="headings" ? /^heading[123]$/.test(assigned) :
         assigned === role || (role === "caption" && captionRoles.has(assigned))
       if (!matches) continue
       matched = true

@@ -54,7 +54,7 @@ export async function workOnce(store:Store, provider:AnalysisProvider, render = 
       version:provider.version,
       async analyze(input) {
         const scope = input.task === "structure" ? documentId : [job.id,settings.guides,req.notes]
-        const key = digest(JSON.stringify(["analysis-v3",provider.version,scope,input]))
+        const key = digest(JSON.stringify(["analysis-v4",provider.version,scope,input]))
         const cached = await store.getCache(lease,key)
         if (cached !== undefined) {
           const hit = await store.beginStep(lease,{step:input.task,kind:"cache"})

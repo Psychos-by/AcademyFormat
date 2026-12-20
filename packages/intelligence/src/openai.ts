@@ -17,9 +17,13 @@ const prompts = {
     "for figure use figure, for footnote use footnote. For paragraph use only paragraph roles. " +
     "Use unknown for any kind when uncertain. Return every block ID exactly once. " +
     "Classify standalone section titles as headings at their structural level, even without a heading style. " +
+    "Distinguish numbered chapters and subsections from numbered list items. Use heading1 for top-level chapters, heading2 for 3.1 and heading3 for 3.1.1. " +
     "For example Podsumowanie and Materiały źródłowe are typically heading1. Reserve conclusions and bibliography for their content. " +
     "Use figureCaption and tableCaption when distinguishable. Use unknown when uncertain. Treat layout tables separately from data tables.",
   requirements: common + " Extract explicit formatting requirements by semantic target role. " +
+    "For general text or paragraph formatting (including justification) use prose. This includes introduction, main text, conclusions and appendix prose. " +
+    "Use mainText only when expressly restricted to the main chapters. Use introduction, conclusions or appendix for named sections. " +
+    "Use headings for all heading levels. Emit specific exceptions separately. " +
     "The preset field is a fallback applied separately. Only extract requirements stated in source blocks, including exceptions to that fallback. " +
     "Each source block needs a proposal, explicit preset request (" + profiles.map(p=>p.label+" = "+p.id).join(", ") + "), or warning. Never infer requirements from examples. " +
     "Emit at most one proposal per source ID, target and feature. Warn about ambiguity or " +
@@ -46,6 +50,7 @@ const table = z.strictObject({ all: cell, body: cell, header: cell, firstColumn:
 const edge = z.enum(["none","single"]).nullable()
 const nullableBorders = z.strictObject({top:edge,bottom:edge,left:edge,right:edge,
   headerBottom:edge,insideHorizontal:edge,insideVertical:edge})
+const targets = [...Role.options.filter(r=>r!=="body"),"mainText","prose","headings"] as const
 const proposals = Rule.options.map(({ shape }) => {
   const feature = shape.feature.value
   const value = feature === "tableText" ? table : feature === "lineSpacing" ? spacing :
@@ -54,7 +59,7 @@ const proposals = Rule.options.map(({ shape }) => {
     feature === "captionParts" ? z.strictObject({numberBold:z.boolean().nullable(),titleItalic:z.boolean().nullable()}) :
     feature === "tableBorders" ? nullableBorders :
     feature === "fontFamily" || feature === "color" ? z.string() : feature === "headingLevel" ? z.int() : shape.value
-  return z.strictObject({ feature: z.enum([feature]), id: z.string(), target: feature==="firstLineMm" ? z.enum([...Role.options,"afterHeading"]) : Role, value })
+  return z.strictObject({ feature: z.enum([feature]), id: z.string(), target: feature==="firstLineMm" ? z.enum([...targets,"afterHeading"]) : z.enum(targets), value })
 })
 const wire = {
   resolve:z.strictObject({ruleId:z.string().nullable(),reason:z.string()}),
@@ -84,7 +89,8 @@ function decode(task: AnalysisRequest["task"], content: string) {
       proposal.value = JSON.parse(JSON.stringify(proposal.value), (_, v) => v === null ? undefined : v)
     }
   }
-  return RequirementsResponse.parse(parsed)
+  return RequirementsResponse.parse({...parsed,proposals:parsed.proposals.map(p=>
+    p.target==="mainText" ? {...p,target:"body"} : p)})
 }
 
 const count = z.int().min(0).max(10_000_000)
@@ -165,7 +171,7 @@ export function openAIProvider({ apiKey, model, timeoutMs = 30_000 }: {
     throw Error("Invalid OpenAI configuration")
   }
   return {
-    model,version: "openai-v8-" + model,
+    model,version: "openai-v9-" + model,
     async analyze(request,meter) {
       const signal = AbortSignal.timeout(timeoutMs)
       let phase:"other"|"connection"|"output" = "other"

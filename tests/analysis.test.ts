@@ -289,3 +289,34 @@ test("switching profiles discards obsolete defaults and retains explicit edits",
   expect(next.rules.find(r=>r.feature==="marginLeftMm")?.value).toBe(30)
   expect(next.rules.find(r=>r.feature==="marginRightMm")?.value).toBe(25)
 })
+
+test("T07 section context crosses chunks and plain justification covers eligible prose only",async()=>{
+  const texts = [...Array<string>(63).fill("Intro paragraph"),"Podsumowanie","Conclusion paragraph.","1. Item",
+    "Private","References","Entry"]
+  const blocks = texts.map((_,i)=>({id:"p"+i,kind:"paragraph",protected:i===66}))
+  const details = texts.map((text,i)=>({text,id:"p"+i,numberedList:i===65}))
+  const provider = new FakeProvider(req=>({assignments:req.blocks.map(({id})=>({
+    id,role:id==="p65"?"list":id==="p63"?"conclusions":"body",
+  }))}))
+  const session = new AnalysisSession(provider)
+  const result = await session.analyze({documentId:"doc",blocks,details,requirements:[{...note,text:"Wyjustuj tekst."}]})
+  expect(provider.calls).toEqual({structure:2,requirements:0})
+  expect(result.classification[64]).toMatchObject({section:"conclusions",blockRole:"paragraph"})
+  expect(result.classification[65]).toMatchObject({section:"conclusions",blockRole:"list"})
+  expect(result.classification[68]).toMatchObject({section:"bibliography",blockRole:"reference"})
+  expect(result.rules).toHaveLength(64)
+  expect(result.rules.map(r=>r.target)).toContain("p64")
+  expect(result.skipped).toMatchObject([{target:"p66",reason:"protected"}])
+})
+
+test("T07 scoped instructions never expand to unrelated prose or change explicit roles",async()=>{
+  const blocks = Array.from({length:6},(_,i)=>({id:"p"+i,kind:"paragraph",protected:false}))
+  const details = ["Wstęp","First","1. Heading","Second","Conclusion","Third"].map((text,i)=>({id:"p"+i,text}))
+  const provider = new FakeProvider(req=>req.task==="structure"
+    ? {assignments:req.blocks.map(({id})=>({id,role:id==="p2"?"heading2":"body"}))}
+    : {warnings:[],proposals:[{id:"s1",target:"introduction",feature:"alignment",value:"justify"}]})
+  const result = await new AnalysisSession(provider).analyze({documentId:"doc",blocks,details,
+    requirements:[{...note,text:"Justify the introduction only."}],corrections:[{id:"p5",role:"quote"}]})
+  expect(result.rules).toMatchObject([{target:"p1",value:"justify"}])
+  expect(result.classification[5]).toMatchObject({section:"conclusions",blockRole:"quote"})
+})
