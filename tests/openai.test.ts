@@ -16,6 +16,30 @@ const message = {
 const success = { status: "completed", output: [{ type: "reasoning" }, message] }
 afterEach(() => { vi.unstubAllGlobals() })
 
+function structureReply(assignments:unknown) {
+  return Response.json({status:"completed",output:[{type:"message",status:"completed",role:"assistant",
+    content:[{type:"output_text",text:JSON.stringify({assignments})}]}]})
+}
+
+test("incompatible physical roles are preserved as unknown", async () => {
+  const blocks = [{id:"p1",kind:"paragraph"},{id:"s1",kind:"section"},{id:"t1",kind:"table"}]
+    .map(block=>({...block,text:""}))
+  vi.stubGlobal("fetch",vi.fn(async()=>structureReply([
+    {id:"p1",role:"body"},{id:"s1",role:"body"},{id:"t1",role:"dataTable"},
+  ])))
+  await expect(provider.analyze({...request,blocks})).resolves.toEqual({assignments:[
+    {id:"p1",role:"body"},{id:"s1",role:"unknown"},{id:"t1",role:"dataTable"},
+  ]})
+})
+
+test.each([
+  {assignments:[]}, {assignments:[{id:"other",role:"body"}]},
+  {assignments:[{id:"p1",role:"body"},{id:"p1",role:"body"}]},
+])("rejects incomplete or unowned structure inventory %#",async ({assignments})=>{
+  vi.stubGlobal("fetch",vi.fn(async()=>structureReply(assignments)))
+  await expect(provider.analyze(request)).rejects.toMatchObject({code:"inventory"})
+})
+
 test("Responses request separates instructions from data, disables storage and uses strict output", async () => {
   const mock = vi.fn<typeof fetch>().mockResolvedValue(Response.json(success))
   vi.stubGlobal("fetch", mock)

@@ -21,6 +21,14 @@ export const Role = z.enum([
 ])
 export const Assignment = z.strictObject({ id: StableId, role: Role })
 
+export function compatibleRole(kind: string, role: z.infer<typeof Role>) {
+  if (role === "unknown") return true
+  const expected = role === "dataTable" || role === "layoutTable" ? "table"
+    : role === "cell" || role === "figure" || role === "footnote" || role === "section"
+      ? role : "paragraph"
+  return kind === expected
+}
+
 export const SourceLocation = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("guide"), sourceId: StableId, blockId: StableId,
     page: z.int().positive().optional() }),

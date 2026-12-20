@@ -41,6 +41,7 @@ const failures = {
   connection:"The server could not connect to OpenAI",
   timeout:"OpenAI request timed out",
   output:"OpenAI returned an incomplete or invalid analysis",
+  inventory:"OpenAI returned missing, duplicate or unexpected block IDs. Retry analysis",
   budget:"The configured AI spending limit blocked this request",
   other:"OpenAI analysis failed",
 } as const

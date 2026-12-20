@@ -1,4 +1,4 @@
-import { captionRoles, safeTitleSetting, sectionFeatures, PlanningInput, type Operation } from "./contracts.ts"
+import { captionRoles, compatibleRole, safeTitleSetting, sectionFeatures, PlanningInput, type Operation } from "./contracts.ts"
 
 function indexUnique<T extends { id: string }>(items: T[]) {
   const index = new Map(items.map(item => [item.id, item]))
@@ -16,11 +16,7 @@ export function plan(input: unknown): Operation[] {
   for (const { id, role } of data.assignments) {
     const block = blocks.get(id)
     if (!block) throw Error("Unknown block ID")
-    if (role === "unknown") continue
-    const expected = role === "dataTable" || role === "layoutTable" ? "table"
-      : role === "cell" || role === "figure" || role === "footnote" || role === "section"
-      ? role : "paragraph"
-    if (block.kind !== expected) throw Error("Incompatible role")
+    if (!compatibleRole(block.kind, role)) throw Error("Incompatible role")
   }
 
   const titleSections = new Set(data.blocks.filter(b => assignments.get(b.id)?.role === "titlePage")
