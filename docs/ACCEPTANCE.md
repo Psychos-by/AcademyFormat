@@ -32,6 +32,14 @@ Use independent expected values. Check saved XML and relationships in addition t
 | T12 | Open representative outputs in desktop Word, compare preview and Word pages, edit a heading and table, update existing and newly generated TOCs, verify their page numbers and refresh a Zotero citation in a disposable copy. Document fonts, versions, differences and remediation. A PDF screenshot alone cannot establish editability. |
 | T13 | Use synthetic Responses usage. Check Luna cache reads and writes without double counting, failed work, retry reuse, unknown costs, concurrent budget reservations and denial before dispatch. Look up a job and child revision with an operator key, expand steps in the browser, reject student credentials and remove detail on deletion while preserving anonymous totals. |
 
+### T02, T03, T07 and T09 consistency regression
+
+Check APA v3 on inherited blue and manually underlined headings, mixed prose and conclusions. Verify native heading levels, black type, uniform spacing and selective removal of manual first-line prefixes. A Polish post-heading correction changes the first prose paragraph only and survives rebuilding from the original. Preserve quotes, internal tabs, double spaces and explicit page breaks. A table interrupts the scope. Check sparse interior page warnings. Verify minimal rules, cleared header shading and consistent type on a simple unmarked table with distinct labels and numeric rows. Ambiguous headers retain their borders. Validate the downloaded DOCX and rendered fonts.
+
+### T06 profile independence
+
+Compile a synthetic non-APA profile using the same version string as an APA profile. Verify its font, color and table typography in DOCX. Preserve original gridlines, shading and unspecified spacing. Reject invalid property values. Switching standards must discard obsolete preset defaults while retaining explicit corrections. With no profile or instructions, verify byte-identical no-op output.
+
 ## Release gate
 
 All T01–T13 must pass on the release candidate with linked evidence, including T03 and manual checks. Run offline tests on ordinary changes. Use synthetic inputs for live OpenAI checks. Record unavailable tools or credentials as unverified, never as passes. Block release on unexplained content loss, repair prompts, broken supported tables, unauthorized access or preview/download mismatch. Disclose remaining renderer differences and unsupported layout rules.

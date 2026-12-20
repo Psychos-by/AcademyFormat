@@ -2,7 +2,7 @@
   "name": "@academy/instructions",
   "private": true,
   "type": "module",
-  "exports": "./src/index.ts",
+  "exports": { ".": "./src/index.ts", "./catalog": "./src/catalog.ts" },
   "dependencies": {
     "@academy/core": "workspace:*",
     "@academy/docx": "workspace:*",

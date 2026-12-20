@@ -119,6 +119,7 @@ export const Rule = z.discriminatedUnion("feature", [
   property("pageBreakBefore", z.boolean()),
   property("firstLineMm", z.number().min(-500).max(500)),
   property("tableBorders", borders),
+  property("clearHeaderShading", z.boolean()),
   property("repeatHeader", z.boolean()),
 ])
 export type Rule = z.infer<typeof Rule>
@@ -132,8 +133,10 @@ export const Conflict = z.strictObject({
   target: StableId, feature: Feature,
   ruleIds: z.array(StableId).min(2).refine(ids => new Set(ids).size === ids.length),
 })
+export const proseRoles = new Set(["body","introduction","conclusions","appendix"])
 export const Operation = z.strictObject({
   type: z.literal("applyProperty"), documentId: StableId, rule: Rule,
+  normalizeIndent: z.literal(true).optional(),
 })
 export type Operation = z.infer<typeof Operation>
 export const PlanningInput = z.strictObject({

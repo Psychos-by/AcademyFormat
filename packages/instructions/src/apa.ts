@@ -105,5 +105,5 @@ export function apaReview(id:"apa7"|"apa7-pl") {
       "Use parallel list items. Use parenthesized letters in running text, numbers for ordered steps and bullets for unordered groups. Check capitalization and punctuation for sentences versus fragments.",
     ],
   }
-  return {id,version:"v2",sources,checks}
+  return {sources,checks}
 }

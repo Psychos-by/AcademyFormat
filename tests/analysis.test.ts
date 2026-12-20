@@ -136,7 +136,10 @@ test("T09 header confirmation reuses structure and applies previously skipped de
   } : scripted(req))
   const session = new AnalysisSession(provider)
   const before = await session.analyze({...first,preset:"apa7-pl"})
-  expect(before.skipped).toHaveLength(2)
+  expect(before.rules).toContainEqual(expect.objectContaining({target,feature:"tableText",
+    value:{all:{fontFamily:"Times New Roman",fontSizePt:12}}}))
+  expect(before.rules.some(r=>r.feature==="tableBorders")).toBe(false)
+  expect(before.skipped).toHaveLength(3)
   expect(before.skipped.every(s=>s.target===target && s.reason==="unconfirmedHeader")).toBe(true)
   const calls = {...provider.calls}
   const reviewed = await openManuscript(original,[target])
@@ -272,4 +275,17 @@ test("T07 explicit standard in a guide supersedes the selector and conflicts sta
   expect(conflict.standard).toBeUndefined()
   expect(conflict.rules).toEqual([])
   expect(conflict.warnings[0]?.reason).toMatch(/Conflicting/)
+})
+
+test("switching profiles discards obsolete defaults and retains explicit edits",async()=>{
+  const session = new AnalysisSession(new FakeProvider())
+  const doc = {documentId:"test",blocks:[{id:"s",kind:"section",protected:false}],
+    details:[{id:"s"}],previousRoles:[{id:"s",role:"section"}]}
+  const first = await session.analyze({...doc,preset:"apa7"})
+  expect(first.rules.some(r=>r.feature==="paperSize")).toBe(true)
+  const prior = first.rules.map(r=>r.feature==="marginLeftMm"?{...r,value:30,source:note.source}:r)
+  const next = await session.analyze({...doc,prior,requirements:[{...note,text:"apa7-pl"}]})
+  expect(next.rules.some(r=>r.feature==="paperSize")).toBe(false)
+  expect(next.rules.find(r=>r.feature==="marginLeftMm")?.value).toBe(30)
+  expect(next.rules.find(r=>r.feature==="marginRightMm")?.value).toBe(25)
 })

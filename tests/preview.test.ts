@@ -68,3 +68,10 @@ test("conversion deadline must be finite and bounded",async () => {
   }
   expect(mock).not.toHaveBeenCalled()
 })
+
+test("warn about sparse interior pages while preserving the original page breaks",async()=>{
+  const pdf = await PDFDocument.create()
+  for (const value of ["Cover","Short","End"]) pdf.addPage().drawText(value)
+  mock.mockResolvedValueOnce(Buffer.from(await pdf.save()))
+  expect((await prepareRevision(original,input)).sparsePages).toEqual([2])
+})

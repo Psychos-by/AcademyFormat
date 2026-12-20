@@ -1,4 +1,4 @@
-import { captionRoles, compatibleRole, safeTitleSetting, sectionFeatures, PlanningInput, type Operation } from "./contracts.ts"
+import { proseRoles, captionRoles, compatibleRole, safeTitleSetting, sectionFeatures, PlanningInput, type Operation } from "./contracts.ts"
 
 function indexUnique<T extends { id: string }>(items: T[]) {
   const index = new Map(items.map(item => [item.id, item]))
@@ -43,9 +43,9 @@ export function plan(input: unknown): Operation[] {
     if (sectionFeatures.has(feature)) {
       if (role !== "section" || (titleSections.has(target) && !safeTitleSetting(rule))) throw Error("Invalid or protected section")
       if (block.landscape && rule.source.kind !== "override") throw Error("Landscape requires explicit targeting")
-    } else if (feature === "tableBorders" || feature === "repeatHeader" || feature === "tableText") {
+    } else if (feature === "tableBorders" || feature === "repeatHeader" || feature === "clearHeaderShading" || feature === "tableText") {
       if (role !== "dataTable") throw Error("Expected data table")
-      if ((feature === "repeatHeader" || (rule.feature === "tableText" && rule.value.header) ||
+      if ((feature === "repeatHeader" || feature === "clearHeaderShading" || (rule.feature === "tableText" && rule.value.header) ||
           (rule.feature === "tableBorders" && rule.value.headerBottom !== rule.value.insideHorizontal)) &&
           !block.confirmedHeader) throw Error("Unconfirmed header")
     } else if (block.kind !== "paragraph" && block.kind !== "cell" && block.kind !== "footnote") {
@@ -55,7 +55,8 @@ export function plan(input: unknown): Operation[] {
     if (keys.has(key) || ids.has(ruleId)) throw Error("Duplicate rule or unresolved property")
     keys.add(key)
     ids.add(ruleId)
-    operations.push({ type: "applyProperty", documentId: data.documentId, rule })
+    operations.push({ type: "applyProperty", documentId: data.documentId, rule,
+      ...(feature==="firstLineMm" && proseRoles.has(role) ? {normalizeIndent:true as const} : {}) })
   }
   return operations.sort((a,b) => {
     const left = a.rule.target + ":" + a.rule.feature

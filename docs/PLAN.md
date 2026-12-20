@@ -7,12 +7,12 @@ Read [agent instructions](../AGENTS.md), [scope](MVP.md), [contracts and decisio
 | Field | Current value |
 |---|---|
 | Last update | 2026-12-20 |
-| Phase | P13 through P13i complete locally. P13k selector and v2 profiles implemented. P13l coverage audit pending. P13j required before release. [R01 results review](FORMATIGO.md) complete. P14 ready for formatmywork.com. |
-| Resume at | Restart the live API/worker with the same database and retry the failed job. P13m adds safe structure reconciliation and diagnostics; exact live cause remains unconfirmed. Then resume P13j and P14. Earlier handoff follows. Use [R02](APA7-RESULT-AUDIT.md) to add a synthetic structure regression before P13j. Verify body, cover and source-list boundaries before deriving a TOC. Verify API credits and limits before retrying the existing session with a restarted worker. Independent work continues at P14. Start with a Linux renderer isolation check and Compose configuration for the VPS. Follow the approved public addresses in [D14](ARCHITECTURE.md#d14--format-my-work-public-addresses-2026-12-18). |
+| Phase | P13n and P13o complete locally. Versioned formatting profiles share one catalog. P13m original failure unconfirmed. P13l remains blocked. P13j and P14 ready. |
+| Resume at | Verify the new afterHeading schema on synthetic live requirements in P13m. Then use R02 heading boundaries for the P13j TOC fixture. P14 Linux isolation is independent. |
 | Next technical decision | Define the Linux worker sandbox, font set and network separation before trusting VPS previews. |
-| Last verification | P13m: `pnpm check` passed 176 tests and type checking. Live retry not run. R02 replay matched all DOCX parts. Only 1 of 39 nonempty paragraphs changed. P13k passed 172 offline tests, local browser, API and usage checks. T06, T07 and T09 need release verification. P13i passed 168 offline tests and native browser/API tests. P13h passed 166 offline tests, browser, storage and API (retry). Release T09–T11 require fresh verification. R01 inspected the prepayment page and passed 36 focused offline tests. P13g passed 166 offline tests and native API, usage and browser retry tests. [P13 evidence](evidence/P13.md). Local T06, T07, T09 and T11 passed. P13f passed local T09 and T13 with synthetic Luna usage, native PostgreSQL and rendering. See 2026-12-18 log. |
-| Blockers | P13l needs full APA Manual access to verify every rule and exception. Both live synthetic analysis calls returned HTTP 429 with billing-related text. None for starting P14. Arial substitution, synthetic chart fidelity, live provider, Word and Zotero remain release concerns. |
-| Working tree | Stop old workers before migrations 005–006. Restart API and worker for P13k. Existing work checkpoint ac9fc54. Set ACADEMY_USAGE_KEY for /usage. Demo data disappears on shutdown. Historical usage cannot be backfilled. |
+| Last verification | P13o passed 185 offline and 11 native integration tests plus the web build. P13n passed 182 offline tests, local browser, API, usage, renderer and read-only job replay. See 2026-12-20 log. Release checks remain NOT RUN. |
+| Blockers | Full APA Publication Manual unavailable for P13l. Earlier synthetic probes returned 429, later local live structure calls succeeded. Word, Zotero and Linux font fidelity remain unverified. |
+| Working tree | Checkpoint ee57988 precedes P13n. Rebuild the client, restart the API/worker and submit a fresh job to use v3. No migration. Preserve old job history. |
 
 ## How to track work
 
@@ -47,6 +47,8 @@ Use TODO, ACTIVE, BLOCKED or DONE. A TODO row is ready when all dependencies are
 | P13i | DONE | P13h | Resolve standalone apa7 instructions and add missing TOC generation to release scope. | D18, 2026-12-18 log |
 | P13j | TODO | P13i | Before release, generate a missing native Word TOC from headings 1–3 on explicit request or guide requirement. Preserve manual and existing contents, validate generated fields and PDF pagination, warn on ambiguity and verify refresh in Word. | T05, T12 |
 | P13k | DONE | P13i | Optional APA standard selection, expanded versioned rules and manual checks, guide and correction precedence. | D19, 2026-12-18 log |
+| P13o | DONE | P13n | Centralize configurable standards and prove independent formatting using a non-APA profile. | D22, tests/consistency.test.ts, 2026-12-20 log |
+| P13n | DONE | P13k | Normalize APA prose and native headings, infer simple headers and verify borders, scope post-heading corrections, validate manual indentation and report residual layout issues. Test synthetic DOCX and rendered output. | D21, tests/consistency.test.ts, 2026-12-20 replay |
 | P13m | ACTIVE | P13k | Diagnose live structure reconciliation failures and safely handle incompatible model role suggestions with offline regression coverage. | D20, tests/openai.test.ts, 2026-12-20 log; live retry pending |
 | P13l | BLOCKED | P13k | Audit v2 against every clause of both standards, fill missing rules and verify unsupported guidance. | Public APA checklist and examples do not include every manual exception. Full Publication Manual unavailable in workspace. |
 | R02 | DONE | P13k | Review generated Polish paper and actual APA 7 result for formatting and structural gaps. | [Audit](APA7-RESULT-AUDIT.md), 2026-12-18 log |
@@ -265,3 +267,19 @@ Append a short entry for every working session. Keep the latest actionable state
 - Updated packages/core/src/{contracts,plan}.ts, packages/intelligence/src/{analysis,openai}.ts, tests/openai.test.ts and docs/{ARCHITECTURE,PLAN}.md. Incompatible physical roles become unknown; invalid ID inventories fail with a specific safe diagnostic. See D20.
 - `pnpm check` passed type checking and 176 tests after correcting test typing. Reviewed diff and ran `git diff --check`. Live retry, browser and renderer checks skipped. No formatting or rendering changes and live calls may incur cost.
 - P13m remains ACTIVE pending confirmation. Restart the API/worker against the same database and retry the existing job. Unknown roles may reduce formatting coverage. P13j, P14 and release checks remain outstanding.
+
+### 2026-12-20 — P13n formatting milestone
+
+- Committed the reviewed pre-existing work as ee57988 after 176 offline tests passed. Added v3 APA prose and heading defaults, first-row detection, post-heading targeting, bounded whitespace cleanup and sparse page diagnostics. Original hard page breaks remain intact. Local read-only replay reached six scoped changes, eight native headings and one table border operation. Next verify native fonts and rendered output with regression coverage.
+### 2026-12-20 — P13n local verification
+
+- Updated packages/{core,docx,instructions,intelligence,preview}, apps/web/Summary.tsx, tests/{analysis.test,browser.integration,consistency.test,presets.test,preview.test}.ts, README and docs/{MVP,ACCEPTANCE,ARCHITECTURE,PLAN}.md. See D21. Adjusted two synthetic fixture assumptions about implicit sections and a leading paragraph.
+- `pnpm check` passed types and 182 tests. `pnpm build:web` passed with directive warnings. Native `node --test --test-concurrency=1 tests/preview.integration.ts tests/api.integration.ts tests/browser.integration.ts tests/usage.integration.ts` passed 8/8. Final `pnpm test:preview` passed 5/5 after additional XML readback and whitespace safeguards. Browser, API and usage runs preceded those final checks. Reviewed changes and ran `git diff --check`.
+- Read-only `node --input-type=module` replay with stored assignments and the original correction validated eight native headings, one table border operation, six scoped paragraphs, two normalized prefixes and otherwise identical extracted text. No reported font substitutions. Preserved hard breaks leave pages 2 and 4 sparse in the six-page PDF. No job writes or new provider requests. Desktop Word and Zotero unavailable. No release case advanced.
+- Next test the conditional target with synthetic live OpenAI instructions. Confirm behavior for ambiguous languages and inherited numbering before release.
+
+### 2026-12-20 — P13o profile independence
+
+- Added packages/instructions/src/catalog.ts. Updated instructions exports, presets, resolution and review metadata, packages/{core,docx,intelligence,persistence,server}, apps/web/{Upload,Summary}.tsx, tests/{analysis,consistency}.test.ts, README and docs/{PLAN,MVP,ARCHITECTURE,ACCEPTANCE}.md. Preserved P13n. A synthetic profile using the same version as APA applied distinct fonts and retained original shading and gridlines.
+- `pnpm check` passed strict typing and 185 offline tests. `pnpm exec vitest run tests/consistency.test.ts tests/analysis.test.ts tests/presets.test.ts` passed 45 tests. `pnpm build:web` passed with existing directive warnings. Native `node --test --test-concurrency=1 tests/browser.integration.ts tests/api.integration.ts tests/persistence.integration.ts` passed 11 tests. Profile switching was refined during the integration run and verified separately offline. Reviewed diff and ran `git diff --check`.
+- No new live AI or desktop checks. The non-APA profile is test-only. New operation types still require adapter support. Next verify dynamic model schema and contextual targeting with synthetic live requirements in P13m.

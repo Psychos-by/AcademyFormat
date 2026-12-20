@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto"
 import {
-  CompoundPatch, captionRoles, sectionFeatures, Assignment, Block, Feature, Role, Rule, SourceLocation, StableId, plan,
+  CompoundPatch, proseRoles, captionRoles, sectionFeatures, Assignment, Block, Feature, Role, Rule, SourceLocation, StableId, plan,
 } from "@academy/core"
 import { expandRoleRules, presetRules, resolveRules } from "@academy/instructions"
+import { Preset, ProfileId, profileAlias } from "@academy/instructions/catalog"
 import { z } from "zod"
 
 const position = z.strictObject({ table: z.int().positive(), row: z.int().positive(), column: z.int().positive() })
@@ -10,7 +11,7 @@ const Detail = z.object({
   id: StableId, text: z.string().optional(), style: z.string().optional(), position: position.optional(),
   parentId: StableId.optional(), fields: z.int().nonnegative().optional(), images: z.int().nonnegative().optional(),
 })
-const Preset = z.enum(["custom", "apa7", "apa7-pl"])
+
 type Context = { before: string, after: string }
 type Segment = { id: string, text: string, table?: number, row?: number, column?: number }
 type Preview = Omit<z.infer<typeof Detail>, "text"> & Segment & { kind: string }
@@ -61,8 +62,8 @@ export interface AnalysisProvider {
 export const StructureResponse = z.strictObject({ assignments: z.array(Assignment).max(64) })
 export const Decision = z.strictObject({ruleId:StableId.nullable(),reason:z.string().trim().min(1).max(256)})
 export const RequirementsResponse = z.strictObject({
-  presets:z.array(z.strictObject({id:StableId,name:z.enum(["apa7","apa7-pl"])})).max(64).default([]),
-  proposals: z.array(z.strictObject({ id: StableId, target: Role, feature: Feature, value: z.unknown() })).max(256),
+  presets:z.array(z.strictObject({id:StableId,name:ProfileId})).max(64).default([]),
+  proposals: z.array(z.strictObject({ id: StableId, target: z.enum([...Role.options,"afterHeading"]), feature: Feature, value: z.unknown() })).max(256),
   warnings: z.array(z.strictObject({ id: StableId, reason: z.string().trim().min(1).max(256) })).max(128),
 })
 
@@ -85,7 +86,7 @@ const Input = z.object({
 type Parsed = z.infer<typeof Input>
 type Roles = z.infer<typeof Assignment>[]
 type Patch = z.infer<typeof CompoundPatch> & {target:string,source:Rule["source"],ruleId:string}
-type Reading = { segments:Map<string,string>, patches:Patch[], presets:{name:"apa7"|"apa7-pl",source:z.infer<typeof SourceLocation>}[], templates: Rule[], warnings: { source: z.infer<typeof SourceLocation>, reason: string }[] }
+type Reading = { segments:Map<string,string>, patches:Patch[], presets:{name:z.infer<typeof ProfileId>,source:z.infer<typeof SourceLocation>}[], templates: Rule[], warnings: { source: z.infer<typeof SourceLocation>, reason: string }[] }
 const hash = (data: unknown) => createHash("sha256").update(JSON.stringify(data)).digest("hex")
 const reject = (): never => { throw Error("Invalid analysis") }
 
@@ -122,15 +123,27 @@ function requirements(input: Parsed) {
   const seen = new Set<string>()
   const blocks: Segment[] = []
   // Only a standalone student note is shorthand. Guides and contextual prose
-  // still need interpretation (e.g. "do not use APA 7").
+  // still need interpretation (e.g. "do not use a preset").
   const notes = input.requirements.filter(r => r.source.kind === "note")
-  const shorthand = notes.length === 1 && /^apa\s*7$/i.test(notes[0]!.text.trim()) ? notes[0] : undefined
+  const scoped: Rule[] = []
+  const localTexts = new Map<string,string>()
+  const alias = notes.length===1 ? profileAlias(notes[0]!.text) : undefined
+  const shorthand = alias ? {name:alias,source:notes[0]!.source} : undefined
   for (const requirement of input.requirements) {
-    if (requirement === shorthand) continue
+    if (shorthand && requirement === notes[0]) continue
     const { text, source, table, row, column } = requirement
     const key = hash(source)
     if (seen.has(key)) reject()
     seen.add(key)
+    // Recognize a complete standalone correction even if the provider would
+    // flatten the condition. Mixed instructions still go through analysis.
+    const normalized = text.trim().toLowerCase().normalize("NFD").replace(/\p{M}/gu,"").replaceAll("ł","l")
+    const noIndent = /^(?:w akapitach|pierwszy akapit|akapit|akapity) po (?:tytulach|naglowkach|tytule|naglowku) (?:nie musi byc|(?:musi byc )?bez) wciecia[.!]?$/
+    if (source.kind==="note" && noIndent.test(normalized)) {
+      localTexts.set(key,text)
+      scoped.push({target:"afterHeading",ruleId:key,source,feature:"firstLineMm",value:0})
+      continue
+    }
     // Keep source locations server-side even when one PDF page spans many chunks.
     for (let offset = 0; offset < Math.max(1,text.length); offset += 3000) {
       if (blocks.length >= 20_000) throw Error("Analysis limit exceeded")
@@ -140,7 +153,7 @@ function requirements(input: Parsed) {
         ...(table === undefined || row === undefined || column === undefined ? {} : { table, row, column }) })
     }
   }
-  return { sources, groups: chunks(blocks), shorthand }
+  return { sources, groups: chunks(blocks), shorthand, scoped, localTexts }
 }
 
 function mergeChanges(prior:Rule[], changes:Rule[]) {
@@ -225,7 +238,7 @@ export class AnalysisSession {
     const ids = new Set(blocks.map(b => b.id))
     if (overrides.some(rule => !ids.has(rule.target)) || corrections.some(role => !ids.has(role.id))) reject()
     const structure = chunks(previews)
-    const { groups, sources, shorthand } = requirements(input)
+    const { groups, sources, shorthand, scoped:local, localTexts } = requirements(input)
     const version = ["analysis-v3", this.#provider.version]
     // Header confirmations and protection choices are local, never provider inputs.
     const structureKey = hash([version, documentId, previews,input.previousRoles])
@@ -247,8 +260,8 @@ export class AnalysisSession {
       return assignments
     })
     const reading = this.#memo(this.#readings, requirementsKey, async () => {
-      const result: Reading = { segments:new Map(),patches:[],presets:[], templates: [], warnings: [] }
-      if (shorthand) result.presets.push({name:"apa7", source:shorthand.source})
+      const result: Reading = { segments:new Map(),patches:[],presets:[], templates: [...local], warnings: [] }
+      if (shorthand) result.presets.push(shorthand)
       for (const group of groups) {
         const response = RequirementsResponse.parse(await this.#ask({task:"requirements", preset, ...group}))
         const ids = new Set(group.blocks.map(b => b.id))
@@ -260,7 +273,8 @@ export class AnalysisSession {
           result.presets.push({name,source:sources.get(id)!})
         }
         for (const {id, target, feature, value} of response.proposals) {
-          const tableProperty = ["tableBorders","tableText","repeatHeader"].includes(feature)
+          if (target==="afterHeading" && feature!=="firstLineMm") reject()
+          const tableProperty = ["tableBorders","tableText","repeatHeader","clearHeaderShading"].includes(feature)
           if (tableProperty !== (target === "dataTable") || sectionFeatures.has(feature) !== (target === "section") ||
               ["layoutTable","figure"].includes(target)) reject()
           const key = hash([id, target, feature])
@@ -314,16 +328,26 @@ export class AnalysisSession {
     const names = new Set(extracted.presets.map(p=>p.name))
     const standard = names.size>1 ? "custom" : extracted.presets[0]?.name ?? preset
     if (names.size>1) extracted.warnings.push({source:extracted.presets[0]!.source,
-      reason:"Conflicting APA standards. No new standard applied."})
+      reason:"Conflicting formatting standards. No new standard applied."})
     else if (preset!=="custom" && standard!==preset) extracted.warnings.push({source:extracted.presets[0]!.source,
       reason:"The requested standard overrides the selected base."})
     const defaults = presetRules(standard,blocks,assignments)
     const key = (rule:Rule)=>rule.target+":"+rule.feature
     // A follow-up asking for a base style must retain explicit settings.
-    const explicit = new Set(input.prior.filter(r=>r.source.kind!=="preset").map(key))
+    const retained = standard==="custom" ? input.prior : input.prior.filter(r=>r.source.kind!=="preset")
+    const explicit = new Set(retained.filter(r=>r.source.kind!=="preset").map(key))
     const base = defaults.rules.filter(r=>!explicit.has(key(r)))
-    const prior = [...base,...input.prior]
-    const scoped = expandRoleRules(extracted.templates,blocks,assignments,{origins,patches,prior,incomplete})
+    const prior = [...base,...retained]
+    const afterHeading = new Set<string>()
+    let follows = false
+    for (const [i,{id,role}] of assignments.entries()) {
+      const block = blocks[i]!
+      if (block.kind==="paragraph" && !block.protected && details[i]!.text?.trim()==="" &&
+          !details[i]!.images && !details[i]!.fields) continue
+      if (follows && proseRoles.has(role)) afterHeading.add(id)
+      follows = !block.protected && /^heading[123]$/.test(role)
+    }
+    const scoped = expandRoleRules(extracted.templates,blocks,assignments,{origins,patches,prior,incomplete,afterHeading})
     for (const patch of incomplete) {
       extracted.warnings.push({source:patch.source,reason:"No complete prior setting for this target"})
     }
@@ -339,7 +363,7 @@ export class AnalysisSession {
       const key = templates.map(t=>hash(t)).sort().join(":")
       let choice = choices.get(key)
       if (!choice) {
-        const options = templates.map(rule=>({id:rule.ruleId,rule,text:texts.get(segments.get(rule.ruleId)!)!}))
+        const options = templates.map(rule=>({id:rule.ruleId,rule,text:localTexts.get(rule.ruleId) ?? texts.get(segments.get(rule.ruleId)!)!}))
         choice = options.length>256 || Buffer.byteLength(JSON.stringify(options))>400_000 || choices.size>=320
           ? {ruleId:null,reason:"Conflict exceeds analysis limit"}
           : Decision.parse(await this.#ask({task:"resolve",blocks:options,before:"",after:""}))
@@ -356,7 +380,7 @@ export class AnalysisSession {
     const changedTables = new Set(resolution.rules.filter(r=>r.feature==="tableText" && r.source.kind!=="preset")
       .map(r=>r.target))
     const tableDefaults = base.filter(r=>r.feature==="tableText" && changedTables.has(r.target))
-    const rules = mergeChanges([...tableDefaults,...input.prior],resolution.rules)
+    const rules = mergeChanges([...tableDefaults,...retained],resolution.rules)
     return { documentId, structureKey, requirementsKey, model, corrections, assignments,
       ...extracted, ...resolution, applied:resolution.rules.length, rules, decisions, conflicts:[], pending:[],
       skipped: [...defaults.skipped,...scoped.skipped],

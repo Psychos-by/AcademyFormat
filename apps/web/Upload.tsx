@@ -1,3 +1,4 @@
+import { profiles, profileFor } from "@academy/instructions/catalog"
 import { useState } from "react"
 import { ArrowRight, BookOpen, FileText, LockKeyhole, X } from "lucide-react"
 
@@ -51,11 +52,10 @@ export function Upload({live,disabled,start}:{
       <label htmlFor="standard"><strong>Formatting standard</strong><small>Optional</small></label>
       <select id="standard" value={preset} onChange={e=>setPreset(e.target.value)} aria-describedby="standard-help">
         <option value="">No standard selected</option>
-        <option value="apa7">APA 7</option>
-        <option value="apa7-pl">APA 7 (Polish)</option>
+        {profiles.map(p=><option key={p.id} value={p.id}>{p.option}</option>)}
       </select>
       <p id="standard-help">Guidelines, instructions and later corrections override the standard.
-        {preset && " Defaults include Times New Roman 12 pt and double spacing. Review manual checks, including citations and page numbering, after formatting."}</p>
+        {preset && " "+profileFor(preset)?.description}</p>
       <label htmlFor="instructions"><strong>Instructions</strong></label>
       <textarea id="instructions" rows={4} maxLength={100000} value={notes} onChange={e=>setNotes(e.target.value)}
         placeholder="For example, use 12 pt body text and minimal table borders."/>

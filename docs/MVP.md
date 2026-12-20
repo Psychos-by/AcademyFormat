@@ -9,7 +9,7 @@ A student supplies one existing DOCX and formatting requirements. The service re
 | Manuscript | Exactly one readable, unencrypted DOCX. Reject other formats, invalid packages and macro-enabled files. |
 | Instructions | Zero or more DOCX, text-based PDF or TXT files, optionally combined with notes and a preset. No RTF or OCR. Preserve filename and source location for extracted rules. |
 | Notes | Free text, including Polish and English. Treat instructions as formatting preferences only. |
-| Presets | Offer an initially empty optional Formatting standard selector for APA 7 and Polish APA 7. A selection alone suffices with a DOCX. Accept explicit standards in text or guides as well. Treat a standalone `apa7` note as an explicit APA 7 request, initially or on follow-up. Document supported rules and sources. |
+| Presets | Use a catalog of optional rule configurations. Initially offer APA 7 and Polish APA 7 with no selection by default. Without a selected or requested profile apply only supplied rules. A selection alone suffices with a DOCX. Accept explicit standards in text or guides as well. Treat a standalone `apa7` note as an explicit APA 7 request, initially or on follow-up. Document supported rules and sources. |
 | Preview | Page-by-page browser preview of the selected revision, zoom, navigation and original/formatted switch. Watermark both browser views. |
 | Download | Offer the current validated formatted DOCX and matching PDF without watermarks. Student can delete the session. |
 
@@ -44,12 +44,16 @@ Each later request overrides earlier requirements only where the same targets an
 | F08 | Pagination and contents | Preserve existing fields and numbering. Support continuous page numbering, alignment, typography and hiding first-page number in simple sections. Keep existing TOC fields. When requested by the student or required by a guide and missing, insert one editable Word TOC from heading levels 1–3. Avoid duplicating manual contents. Verify rendered page numbers and request refresh on open where supported. Warn if cached page numbers may be stale. |
 | F09 | Presets | Apply only verified layout rules. Keep manual guidance for unsupported and conditional rules distinct from applied settings. Retain the standard and source links across corrections and Undo. Support Polish characters and document language metadata. List unsupported rules, especially citation conversion. |
 
+### F03–F04 — consistent prose and headings
+
+Apply APA prose defaults to ordinary paragraphs, introductions, conclusions and appendix prose. Use native heading levels and consistent heading color and decoration. A post-heading indent request applies only to the next eligible prose paragraph, skipping empty spacers. When setting first-line indentation, simple prose may replace one leading tab or 3–8 leading ASCII spaces before a letter with paragraph formatting. Preserve internal whitespace, numbered lists, quotations, fields and complex runs. Flag sparse interior preview pages for review and retain authored page breaks.
+
 ### F05 — required table behavior
 
 - Recognize actual Word tables and keep their cell contents out of the surrounding body paragraph pass. Distinguish data tables from layout tables on title pages. Protect uncertain tables and explain skipped changes.
 - Support table-level and cell-level font family, size, paragraph spacing, line spacing and text alignment. Allow distinct header, first-column and remaining-cell rules. Use header precedence at intersections. Preserve inline emphasis and numeric strings, including Polish decimal commas.
 - Support uniform grid, no borders and minimal horizontal rules. Control top, bottom, header separator, inside horizontal and vertical borders. Account for existing cell borders and table styles which may otherwise reintroduce lines.
-- Format confirmed header rows and optionally repeat them across pages. Do not invent a header. Preserve row and column counts, merged spans, widths, row order, embedded objects and nesting. Skip unsafe operations on complex tables with a specific warning.
+- Format confirmed header rows and optionally repeat them across pages. For simple data tables, allow distinct styled labels above a consistently numeric column as evidence of a header. Clear direct first-row shading under APA defaults. If uncertain, apply only common typography and flag header-dependent rules. Preserve row and column counts, merged spans, widths, row order, embedded objects and nesting. Skip unsafe operations on complex tables with a specific warning.
 - For a simple Polish APA 7 example, apply top, header-separator and bottom rules without vertical gridlines. Center headers, generally left-align first-column labels and center numeric cells. Preserve long-text exceptions. Format an existing distinguishable number in bold and title in italics. Do not generate missing captions, notes or values.
 - Basic tables must work in the editable DOCX and the preview. Passing by skipping all tables is prohibited. See [T03 and T04](ACCEPTANCE.md).
 

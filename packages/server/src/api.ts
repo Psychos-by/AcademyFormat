@@ -2,13 +2,14 @@ import { timingSafeEqual } from "node:crypto"
 import Fastify, { type FastifyRequest } from "fastify"
 import { z } from "zod"
 import { openManuscript } from "@academy/docx"
+import { ProfileId } from "@academy/instructions/catalog"
 import { extractGuides } from "@academy/instructions"
 import type { Store } from "@academy/persistence"
 
 const id = z.uuid()
 const notes = z.string().trim().min(1).max(100_000)
 const submission = z.union([
-  z.strictObject({requestId:id,guides:id.array().max(20).default([]),notes:notes.optional(),preset:z.enum(["apa7","apa7-pl"]).optional()}),
+  z.strictObject({requestId:id,guides:id.array().max(20).default([]),notes:notes.optional(),preset:ProfileId.optional()}),
   z.strictObject({requestId:id,currentId:id,notes}),
 ])
 

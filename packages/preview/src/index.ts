@@ -15,14 +15,15 @@ export async function prepareRevision(manuscript: Manuscript, candidate: Uint8Ar
   const document = await manuscript.validate(candidate,operations)
   const requested = await requestedFonts(document)
   const preview = await convert(document,timeoutMs)
-  const {pages,fonts} = await inspectPdf(preview)
+  const {pages,sparsePages,fonts} = await inspectPdf(preview)
   const missingFonts = requested.filter(name => !fonts.some(font => {
     const actual = normalize(font)
     return actual === normalize(name) ||
+      (normalize(name)==="timesnewroman" && /^timesnewromanps(?:bolditalic|bold|italic)?mt$/.test(actual)) ||
       actual.replace(/(?:bolditalic|bold|italic|regular|oblique)?(?:mt)?$/,"") === normalize(name)
   }))
   return {document,preview,documentHash:hash(document),previewHash:hash(preview),
-    pages,fonts,requestedFonts:requested,missingFonts}
+    pages,sparsePages,fonts,requestedFonts:requested,missingFonts}
 }
 
 // Keep the publication boundary small. Worker retry and lease renewal belong to P12.

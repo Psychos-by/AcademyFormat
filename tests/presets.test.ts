@@ -23,7 +23,7 @@ test.each(["apa7", "apa7-pl"] as const)("T06 %s verified heading and table examp
   expect(result.unsupported).toContain("citationConversion")
   expect(result.sources[0]).toContain(name === "apa7" ? "apastyle.apa.org" : "apa7.liberilibri.pl")
   for (const rule of result.rules) {
-    expect(rule.source).toEqual({ kind: "preset", sourceId: name, version: "v2" })
+    expect(rule.source).toEqual({ kind: "preset", sourceId: name, version: "v3" })
   }
   expect(new Set(result.skipped.map(item => item.target))).toEqual(new Set(["title","unclear"]))
   const ops = plan({ ...inventory, rules: result.rules, conflicts: [] })

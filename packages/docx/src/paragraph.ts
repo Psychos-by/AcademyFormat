@@ -92,6 +92,28 @@ function textRuns(p: Element, inCell: boolean) {
   })
 }
 
+// Only plain prose with a single initial tab or 3–8 manual spaces.
+// Preserve numbering, styled code, fields, links and internal whitespace.
+export function normalizeIndent(p:Element) {
+  if (Array.from(p.getElementsByTagNameNS("*","*")).some(el=>el.namespaceURI!==W ||
+      ["rStyle","vertAlign","vanish","webHidden"].includes(el.localName!))) return
+  const elements = children(p)
+  const props = elements.find(el=>el.localName==="pPr")
+  if (props && children(props).some(el=>el.localName==="numPr" || el.localName==="tabs" ||
+      (el.localName==="pStyle" && el.getAttributeNS(W,"val")!=="Normal"))) return
+  const runs = elements.filter(el=>el.localName!=="pPr")
+  if (!runs.length || runs.some(el=>el.localName!=="r" ||
+      children(el).some(c=>!["rPr","t","tab"].includes(c.localName!)))) return
+  const content = runs.flatMap(r=>children(r).filter(c=>c.localName!=="rPr"))
+  const first = content[0]
+  if (!first || content.slice(1).some(el=>el.localName==="tab")) return
+  if (first.localName==="tab" && /^\p{L}/u.test(content[1]?.textContent ?? "")) {
+    first.parentNode!.removeChild(first)
+  } else if (first.localName==="t" && /^ {3,8}\p{L}/u.test(first.textContent ?? "")) {
+    first.textContent = first.textContent!.replace(/^ +/,"")
+  }
+}
+
 function indent(ind: Element, feature: "firstLineMm"|"leftIndentMm"|"rightIndentMm", mm: number) {
   const twips = Math.round(mm * 1440 / 25.4)
   if (feature === "firstLineMm") {
@@ -151,6 +173,15 @@ function apply(p: Element, rules: readonly Rule[], inCell: boolean, headingStyle
       case "underline":
         runs ??= textRuns(p,inCell)
         font(para("rPr"),rule)
+        // Preserve emphasis confined to individual words while resetting
+        // uniform heading decorations and inherited styles.
+        if ((rule.feature==="italic" || rule.feature==="underline") &&
+            rule.value===false) {
+          const tag = rule.feature==="italic" ? "i" : "u"
+          const marked = runs.filter(r=>Array.from(r.getElementsByTagNameNS(W,tag)).some(el=>
+            !["0","false","off","none"].includes(el.getAttributeNS(W,"val") ?? "1")))
+          if (marked.length && marked.length<runs.length) break
+        }
         for (const run of runs) font(property(run,"rPr"),rule)
         break
       case "alignment":

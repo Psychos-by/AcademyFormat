@@ -4,9 +4,9 @@ import { zipSync } from "fflate"
 import { XMLSerializer, type Document, type Element } from "@xmldom/xmldom"
 import { headingStyles } from "./headings.ts"
 import { applyPagination, hasToc } from "./pagination.ts"
-import { formatParagraph } from "./paragraph.ts"
+import { formatParagraph, normalizeIndent } from "./paragraph.ts"
 import { formatSection } from "./section.ts"
-import { formatTable } from "./table.ts"
+import { formatTable, likelyHeader } from "./table.ts"
 import { main, readPackage, W } from "./package.ts"
 
 const footnotes = "word/footnotes.xml"
@@ -87,7 +87,7 @@ function inventory(pkg: Awaited<ReturnType<typeof readPackage>>) {
       if (kind === "table") {
         const first = descendants(el,"tr")[0]
         const header = first?.getElementsByTagNameNS(W,"tblHeader")[0]
-        block.confirmedHeader = !!header && header.parentNode?.localName === "trPr" &&
+        block.confirmedHeader = (!locked && !header && likelyHeader(el)) || !!header && header.parentNode?.localName === "trPr" &&
           header.parentNode.parentNode === first && first?.parentNode === el &&
           ["1","true","on"].includes(header.getAttributeNS(W,"val") ?? "1")
       }
@@ -217,6 +217,11 @@ export async function openManuscript(input: Uint8Array, confirmedHeaders: readon
     const copy = await readPackage(pkg.original)
     const fresh = inventory(copy)
     const styles = headingStyles(copy)
+    for (const op of operations) if (op.normalizeIndent) {
+      const node = fresh.anchors.get(op.rule.target)!.element
+      if (op.rule.feature!=="firstLineMm" || node.localName!=="p") throw Error("Invalid indent normalization")
+      normalizeIndent(node)
+    }
     let editedNotes = false
     for (const [id,rules] of layout) {
       const node = fresh.anchors.get(id)!.element
@@ -258,13 +263,33 @@ export async function openManuscript(input: Uint8Array, confirmedHeaders: readon
       const part = output.parts.get(path)
       if (!part || !original.equals(part)) throw Error("Unexpected DOCX change")
     }
+    // Independently read back the serialized formatting. Stable IDs are tied
+    // to original bytes, so pair elements by their preserved document order.
+    if (parsed.length) {
+      const pairs = new Map<Element,Element>()
+      for (const tag of ["p","tbl"]) {
+        const saved = descendants(output.body.documentElement!,tag)
+        const original = descendants(pkg.body.documentElement!,tag)
+        if (saved.length!==original.length) throw Error("Changed document structure")
+        original.forEach((node,i)=>pairs.set(node,saved[i]!))
+      }
+      for (const {rule} of parsed) {
+        const node = pairs.get(anchors.get(rule.target)!.element)
+        if (node) verifyFormatting(node,rule)
+      }
+    }
     const captions = new Set(parsed.filter(op => op.rule.feature === "captionParts")
       .map(op => anchors.get(op.rule.target)!.element))
     const indices = new Set<number>()
     if (captions.size) descendants(pkg.body.documentElement!,"p").forEach((p,i) => {
       if (captions.has(p)) indices.add(i)
     })
-    if (parsed.length && protectedXml(output.body,parsed,indices) !== protectedXml(pkg.body,parsed,indices))
+    const normalized = new Set(parsed.filter(op=>op.normalizeIndent).map(op=>anchors.get(op.rule.target)!.element))
+    const indentIndices = new Set<number>()
+    if (normalized.size) descendants(pkg.body.documentElement!,"p").forEach((p,i)=>{
+      if (normalized.has(p)) indentIndices.add(i)
+    })
+    if (parsed.length && protectedXml(output.body,parsed,indices) !== protectedXml(pkg.body,parsed,indices,indentIndices))
       throw Error("Edit changed protected content")
     if (parsed.some(op => physical.get(op.rule.target)?.kind === "footnote") &&
         protectedXml(output.docs.get(footnotes)!,parsed) !== protectedXml(pkg.docs.get(footnotes)!,parsed))
@@ -283,11 +308,12 @@ export async function openManuscript(input: Uint8Array, confirmedHeaders: readon
 
 // Independently compare everything except supported formatting nodes. The exact
 // part comparison above also rejects changes to unrequested properties or targets.
-function protectedXml(doc: Document, operations: readonly Operation[], captions?: ReadonlySet<number>) {
+function protectedXml(doc: Document, operations: readonly Operation[], captions?: ReadonlySet<number>, indents?:ReadonlySet<number>) {
   const root = doc.documentElement!.cloneNode(true) as Element
+  if (indents?.size) descendants(root,"p").forEach((p,i)=>{ if (indents.has(i)) normalizeIndent(p) })
   const allowed = new Set<string>()
   const properties: Partial<Record<Rule["feature"],string[]>> = {
-    tableBorders:["tblPr/tblBorders","tcPr/tcBorders"], repeatHeader:["trPr/tblHeader"],
+    tableBorders:["tblPr/tblBorders","tcPr/tcBorders"], clearHeaderShading:["tcPr/shd"], repeatHeader:["trPr/tblHeader"],
     headingLevel:["pPr/pStyle","pPr/outlineLvl"], alignment:["pPr/jc"],
     keepTogether:["pPr/keepLines"], keepWithNext:["pPr/keepNext"], widowControl:["pPr/widowControl"],
     pageBreakBefore:["pPr/pageBreakBefore"], firstLineMm:["pPr/ind"], leftIndentMm:["pPr/ind"], rightIndentMm:["pPr/ind"],
@@ -362,4 +388,36 @@ export async function requestedFonts(input: Uint8Array) {
     }
   }
   return [...fonts].sort()
+}
+
+// Verify the key properties that can otherwise be hidden by direct formatting.
+function verifyFormatting(node:Element,rule:Rule) {
+  function read(path:string,attr="val") {
+    let current:Element|undefined = node
+    for (const tag of path.split("/")) {
+      if (!current) return undefined
+      current = Array.from(current.childNodes).find((child):child is Element=>
+        child.namespaceURI===W && child.localName===tag && child.nodeType===1)
+    }
+    return current?.getAttributeNS(W,attr)
+  }
+  function check(actual:string|null|undefined,expected:string|number) {
+    if (actual!==String(expected)) throw Error("Formatting readback failed")
+  }
+  if (rule.feature==="headingLevel") {
+    if (!read("pPr/pStyle")) throw Error("Missing native heading")
+    check(read("pPr/outlineLvl"),rule.value-1)
+  } else if (rule.feature==="firstLineMm") {
+    check(read("pPr/ind",rule.value<0?"hanging":"firstLine"),Math.abs(Math.round(rule.value*1440/25.4)))
+  } else if (rule.feature==="color") check(read("pPr/rPr/color"),rule.value.toUpperCase())
+  else if (rule.feature==="fontFamily") check(read("pPr/rPr/rFonts","ascii"),rule.value)
+  else if (rule.feature==="fontSizePt") check(read("pPr/rPr/sz"),Math.round(rule.value*2))
+  else if (rule.feature==="tableBorders") {
+    for (const [side,value] of Object.entries(rule.value)) {
+      const tag = side==="insideVertical" ? "insideV" : side==="insideHorizontal" ? "insideH" : side
+      const path = side==="headerBottom" ? "tr/tc/tcPr/tcBorders/bottom" : "tblPr/tblBorders/"+tag
+      if (side==="headerBottom" && descendants(node,"tr").length===1) continue
+      check(read(path),value==="none"?"nil":"single")
+    }
+  }
 }

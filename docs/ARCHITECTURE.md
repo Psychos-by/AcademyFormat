@@ -214,3 +214,17 @@ The sources in MVP.md support a student-paper checklist. A complete clause-by-cl
 ## D20 — Structure reconciliation, 2026-12-20
 
 The OpenAI adapter checks the returned ID inventory for each request. Missing, duplicate or unexpected IDs fail with a fixed diagnostic. When an otherwise valid role conflicts with the physical block kind, the adapter preserves the block as unknown. Unknown blocks cannot authorize formatting and remain visible in the summary. The planner continues to enforce physical compatibility for all providers.
+
+## D21 — APA v3 and contextual indentation, 2026-12-20
+
+Use shared prose defaults for body, introduction, conclusions and appendix. Assign native heading levels without changing shared Word style definitions. Override inherited color and uniform heading decorations directly. Keep distinct inline emphasis. The provider may propose afterHeading only for firstLineMm. Resolve that condition locally against ordered assignments before merging by target and property. Recognize standalone Polish variants locally to prevent accidental document-wide expansion. Earlier results retain their saved rules.
+
+Only a planned prose indent can normalize one initial tab or 3–8 ASCII spaces before a letter in simple text. Reject unrelated changes by comparing the rebuilt package and protected XML, with canonicalization only at authorized original paragraphs. Read back saved indentation, heading styles, font settings and border values independently. Preserve manual page breaks and flag interior pages with under 220 text characters and no detected images. Page density is a review heuristic.
+
+For simple rectangular tables without a header marker require unique short labels, distinct first-row shading or bold and a numeric column across the first two or three data rows. Do not write a repeat marker from inference alone. Use common typography on uncertain data tables. Keep complex and protected tables unchanged. Fontconfig uses existing sandbox-readable system and application fonts with a per-job cache. Recognize Times New Roman PostScript variants in PDF metadata.
+
+## D22 — Configurable formatting profiles, 2026-12-20
+
+Supersedes D19's fixed selector list. The instructions catalog supplies metadata, exact aliases, optional review guidance and typed role settings. The browser, API and provider share that catalog. Storage retains the stable identifier. Validation at submission and analysis restricts it to registered options. The generic compiler emits standard rules with source provenance. A missing profile supplies zero defaults. Selecting a replacement drops prior preset rules while keeping explicit settings.
+
+Formatters execute validated operations independently of profile IDs, names and versions. Header shading removal requires a clearHeaderShading rule and a confirmed header. Preserving inline emphasis and checking physical target compatibility apply across all sources. A profile can combine existing operations without extending the planner or DOCX writer.

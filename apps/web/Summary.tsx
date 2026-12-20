@@ -1,3 +1,4 @@
+import { profileFor } from "@academy/instructions/catalog"
 import { useState } from "react"
 import type { Rule } from "@academy/core"
 import "./summary.css"
@@ -18,6 +19,7 @@ export type Report = {
   skipped: { target: string, reason: string }[]
   unmatched: Rule[]
   unsupported: string[]
+  sparsePages?: number[]
   missingFonts: string[]
 }
 
@@ -62,7 +64,7 @@ export function Summary({ report }: { report: Report }) {
     switch (s.kind) {
       case "guide": return (guides.get(s.sourceId) ?? "Guide") + " · " + s.blockId.replaceAll("-", " ")
       case "note": return "Your instructions · line " + s.line
-      case "preset": return (s.sourceId === "apa7-pl" ? "Polish APA 7" : "APA 7") + " · " + s.version
+      case "preset": return (profileFor(s.sourceId)?.label ?? s.sourceId) + " · " + s.version
       case "override": return "Your adjustment"
     }
   }
@@ -79,6 +81,7 @@ export function Summary({ report }: { report: Report }) {
     d.reason,
   ].join("\n")))
   const notices = new Set([
+    ...(report.sparsePages?.length ? ["Check page breaks on pages with little text · "+report.sparsePages.join(", ")] : []),
     ...report.missingFonts.map(font => "Preview may substitute " + font + "."),
     ...report.guideWarnings.flatMap((warnings, i) => warnings.map(w =>
       report.guides[i]?.filename + " · page " + w.page + " had no readable text.")),
@@ -92,8 +95,8 @@ export function Summary({ report }: { report: Report }) {
   return <section className="format-summary">
     <h2>Formatting summary</h2>
     {report.standard && <div className="standard">
-      <strong>{report.standard.id==="apa7-pl" ? "Polish APA 7" : "APA 7"} · {report.standard.version}</strong>
-      <p>Base settings can be overridden. Check page numbers, title page and citations manually.</p>
+      <strong>{profileFor(report.standard.id)?.label ?? report.standard.id} · {report.standard.version}</strong>
+      <p>Base settings can be overridden. {profileFor(report.standard.id)?.description}</p>
       <details>
         <summary>Manual checks for this standard</summary>
         <p>These are reference guidelines. The app has not verified them. Follow your assignment when it differs.</p>

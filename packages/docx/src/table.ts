@@ -4,7 +4,7 @@ import { W } from "./package.ts"
 import { formatCell } from "./cell.ts"
 
 export const tableCapabilities = Object.freeze({
-  tableBorders: true, repeatHeader: true, tableText: true,
+  tableBorders: true, clearHeaderShading:true, repeatHeader: true, tableText: true,
   fontFamily: true, fontSizePt: true, alignment: true,
   spaceBeforePt: true, spaceAfterPt: true, lineSpacing: true,
 })
@@ -12,6 +12,26 @@ export const tableCapabilities = Object.freeze({
 type Borders = Extract<Rule,{feature:"tableBorders"}>["value"]
 const direct = (parent: Element, name: string) => Array.from(parent.childNodes)
   .filter((node): node is Element => node.nodeType === 1 && node.namespaceURI === W && node.localName === name)
+
+// Only infer a header on a simple rectangular table with distinct, styled
+// labels above a consistently numeric column. A repeat marker takes priority.
+export function likelyHeader(table:Element) {
+  const rows = direct(table,"tr").map(row=>direct(row,"tc"))
+  const first = rows[0]
+  if (!first || first.length<2 || rows.length<3 || rows.some(row=>row.length!==first.length) ||
+      ["tblHeader","gridBefore","gridAfter","tblPrEx","tblPrChange","tcPrChange","trPrChange"]
+        .some(tag=>table.getElementsByTagNameNS(W,tag).length)) return false
+  const text = (cell:Element)=>Array.from(cell.getElementsByTagNameNS(W,"t")).map(t=>t.textContent).join("").trim()
+  const labels = first.map(text)
+  if (new Set(labels).size!==labels.length || !labels.every(t=>t.length<=100 && /\p{L}/u.test(t))) return false
+  const shaded = (cell:Element)=>direct(cell,"tcPr").some(props=>direct(props,"shd").some(shade=>
+    /^(?!ffffff)[0-9a-f]{6}$/i.test(shade.getAttributeNS(W,"fill") ?? "")))
+  const bold = (cell:Element)=>Array.from(cell.getElementsByTagNameNS(W,"b")).some(b=>
+    ["1","true","on"].includes(b.getAttributeNS(W,"val") ?? "1"))
+  const sample = rows.slice(1,4)
+  const distinct = [shaded,bold].some(test=>first.every(test) && sample.every(row=>row.every(c=>!test(c))))
+  return distinct && first.some((_,i)=>sample.every(row=>/^[+−-]?\d+(?:[.,]\d+)?%?$/.test(text(row[i]!))))
+}
 
 function child(parent: Element, name: string, preceding: string[]) {
   const found = direct(parent,name)
@@ -76,7 +96,11 @@ export function formatTable(table: Element, header: boolean, rules: readonly Rul
   const text = rules.find(r => r.feature === "tableText")
   if (text?.value.header && !header) throw Error("Unconfirmed header")
   for (const rule of rules) {
-    if (rule.feature === "repeatHeader") {
+    if (rule.feature==="clearHeaderShading") {
+      if (!header) throw Error("Unconfirmed header")
+      if (rule.value) for (const cell of rows[0]!) for (const props of direct(cell,"tcPr"))
+        for (const shade of direct(props,"shd")) props.removeChild(shade)
+    } else if (rule.feature === "repeatHeader") {
       if (!header)
         throw Error("Unconfirmed or complex header")
       const props = child(tr[0]!,"trPr",["tblPrEx"])

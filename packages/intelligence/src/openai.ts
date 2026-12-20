@@ -1,4 +1,5 @@
 import { compatibleRole, Role, Rule } from "@academy/core"
+import { ProfileId, profiles } from "@academy/instructions/catalog"
 import { z } from "zod"
 import {
   AnalysisFailure, type Meter, type AnalysisProvider, type AnalysisRequest, StructureResponse, RequirementsResponse,
@@ -18,10 +19,11 @@ const prompts = {
     "Use figureCaption and tableCaption when distinguishable. Use unknown when uncertain. Treat layout tables separately from data tables.",
   requirements: common + " Extract explicit formatting requirements by semantic target role. " +
     "The preset field is a fallback applied separately. Only extract requirements stated in source blocks, including exceptions to that fallback. " +
-    "Each source block needs a proposal, explicit preset request (APA 7 or Polish APA 7), or warning. Never infer requirements from examples. " +
+    "Each source block needs a proposal, explicit preset request (" + profiles.map(p=>p.label+" = "+p.id).join(", ") + "), or warning. Never infer requirements from examples. " +
     "Emit at most one proposal per source ID, target and feature. Warn about ambiguity or " +
     "unsupported requests instead of guessing. Mark unrelated blocks irrelevant. Limit warnings to one per source ID. " +
     "Use points for font sizes and paragraph spacing and millimeters for indentation, page margins, gutter and header/footer distances. " +
+    "For firstLineMm limited to prose immediately after headings use target afterHeading. Never generalize a conditional request to all body paragraphs. " +
     "Use section for page settings, six hexadecimal digits for color and negative firstLineMm for hanging indents. " +
     "Use section for pageNumbering and refreshToc. Use caption for all captions or figureCaption or tableCaption for one type. " +
     "For tableText, tableBorders, captionParts and pageNumbering use null for unspecified properties and scopes.",
@@ -50,7 +52,7 @@ const proposals = Rule.options.map(({ shape }) => {
     feature === "captionParts" ? z.strictObject({numberBold:z.boolean().nullable(),titleItalic:z.boolean().nullable()}) :
     feature === "tableBorders" ? nullableBorders :
     feature === "fontFamily" || feature === "color" ? z.string() : feature === "headingLevel" ? z.int() : shape.value
-  return z.strictObject({ feature: z.enum([feature]), id: z.string(), target: Role, value })
+  return z.strictObject({ feature: z.enum([feature]), id: z.string(), target: feature==="firstLineMm" ? z.enum([...Role.options,"afterHeading"]) : Role, value })
 })
 const wire = {
   resolve:z.strictObject({ruleId:z.string().nullable(),reason:z.string()}),
@@ -58,7 +60,7 @@ const wire = {
     assignments: z.array(z.strictObject({ id: z.string(), role: Role })),
   }),
   requirements: z.strictObject({
-    presets:z.array(z.strictObject({id:z.string(),name:z.enum(["apa7","apa7-pl"])})),
+    presets:z.array(z.strictObject({id:z.string(),name:ProfileId})),
     proposals: z.array(z.union(proposals)),
     warnings: z.array(z.strictObject({ id: z.string(), reason: z.enum(["irrelevant", "ambiguous", "unsupported", "unsafe"]) })),
   }),
@@ -161,7 +163,7 @@ export function openAIProvider({ apiKey, model, timeoutMs = 30_000 }: {
     throw Error("Invalid OpenAI configuration")
   }
   return {
-    model,version: "openai-v5-" + model,
+    model,version: "openai-v7-" + model,
     async analyze(request,meter) {
       const signal = AbortSignal.timeout(timeoutMs)
       let phase:"other"|"connection"|"output" = "other"

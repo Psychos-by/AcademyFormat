@@ -47,7 +47,7 @@ export function resolveRules(input: unknown) {
 
 type Patch = z.infer<typeof CompoundPatch> & {target:string,source:Rule["source"],ruleId:string}
 export function expandRoleRules(input: unknown, blocks: unknown, assignments: unknown,
-  context?: {origins:Map<string,Rule>,patches:Patch[],prior:Rule[],incomplete:Set<Patch>}) {
+  context?: {origins:Map<string,Rule>,patches:Patch[],prior:Rule[],incomplete:Set<Patch>,afterHeading?:Set<string>}) {
   // Role-scoped templates use the role name in place of a physical target ID.
   const templates = Rule.array().parse(input)
   const inventory = PlanningInput.parse({
@@ -63,11 +63,14 @@ export function expandRoleRules(input: unknown, blocks: unknown, assignments: un
   const proposals = [...templates.map(rule=>({rule,patch:false as const})),
     ...(context?.patches ?? []).map(rule=>({rule,patch:true as const}))]
   for (const proposal of proposals) {
-    const role = Role.parse(proposal.rule.target)
+    const conditional = proposal.rule.target==="afterHeading" && proposal.rule.feature==="firstLineMm"
+    const role = conditional ? "body" : Role.parse(proposal.rule.target)
     let matched = false
     for (const block of inventory.blocks) {
       const assigned = roles.get(block.id)!
-      if (assigned !== role && !(role === "caption" && captionRoles.has(assigned))) continue
+      const matches = conditional ? context?.afterHeading?.has(block.id) :
+        assigned === role || (role === "caption" && captionRoles.has(assigned))
+      if (!matches) continue
       matched = true
       const target = block.id
       let template:Rule
@@ -86,9 +89,15 @@ export function expandRoleRules(input: unknown, blocks: unknown, assignments: un
         skipped.push({ target, ruleId: template.ruleId, reason: "protected" })
         continue
       }
-      if (!block.confirmedHeader && (template.feature === "repeatHeader" ||
+      if (!block.confirmedHeader && (template.feature === "repeatHeader" || template.feature==="clearHeaderShading" ||
           (template.feature === "tableText" && template.value.header) ||
           (template.feature === "tableBorders" && template.value.headerBottom !== template.value.insideHorizontal))) {
+        // A missing header must not prevent safe whole-table typography.
+        if (template.feature==="tableText" && template.value.all) {
+          const ruleId = createHash("sha256").update(template.ruleId+":"+target).digest("hex")
+          context?.origins.set(ruleId,template)
+          rules.push({...template,target,value:{all:template.value.all},ruleId})
+        }
         skipped.push({ target, ruleId: template.ruleId, reason: "unconfirmedHeader" })
         continue
       }

@@ -23,7 +23,7 @@ function launch(dir: string, timeoutMs: number) {
       "-env:UserInstallation=" + pathToFileURL(join(dir,"profile")).href,
       "--headless","--norestore","--convert-to","pdf:writer_pdf_Export","--outdir",dir,"candidate.docx",
     ],{cwd:dir, detached:true, stdio:"ignore",
-      env:{HOME:dir,TMPDIR:dir+"/",PATH:"/usr/bin:/bin",LANG:"en_US.UTF-8"}})
+      env:{FONTCONFIG_FILE:join(dir,"fonts.conf"),HOME:dir,TMPDIR:dir+"/",PATH:"/usr/bin:/bin",LANG:"en_US.UTF-8"}})
     let expired = false
     const timer = setTimeout(() => {
       expired = true
@@ -50,6 +50,12 @@ export async function convert(document: Uint8Array, timeoutMs: number) {
   try {
     dir = await mkdtemp("/private/tmp/academy-render-")
     await writeFile(join(dir,"candidate.docx"),document,{flag:"wx",mode:0o400})
+    await writeFile(join(dir,"fonts.conf"), `<fontconfig>
+      <dir>/System/Library/Fonts</dir>
+      <dir>/Library/Fonts</dir>
+      <dir>/Applications/LibreOffice.app/Contents/Resources/fonts/truetype</dir>
+      <cachedir>${dir}/font-cache</cachedir>
+    </fontconfig>`,{flag:"wx",mode:0o400})
     await launch(dir,timeoutMs)
     const file = await open(join(dir,"candidate.pdf"),constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK)
     try {
