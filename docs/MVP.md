@@ -46,7 +46,7 @@ Each later request overrides earlier requirements only where the same targets an
 
 ### F03–F04 — consistent prose and headings
 
-Apply APA prose defaults to ordinary paragraphs, introductions, conclusions and appendix prose. Use native heading levels and consistent heading color and decoration. A post-heading indent request applies only to the next eligible prose paragraph, skipping empty spacers. When setting first-line indentation, simple prose may replace one leading tab or 3–8 leading ASCII spaces before a letter with paragraph formatting. Preserve internal whitespace, numbered lists, quotations, fields and complex runs. Flag sparse interior preview pages for review and retain authored page breaks.
+Apply APA prose defaults to ordinary paragraphs, introductions, conclusions and appendix prose. Use native heading levels and consistent heading color and decoration. A post-heading indent request applies only to the next eligible prose paragraph, skipping empty spacers. When setting first-line indentation, simple prose may replace one leading tab or 3–8 leading ASCII spaces before a letter with paragraph formatting. Preserve internal whitespace, numbered lists, quotations, fields and complex runs. Recognize standalone section labels such as Podsumowanie as headings, separate from the prose that follows. APA defaults let level 2 and 3 headings flow with the text. Remove an isolated manual page break immediately before such a heading after ordinary prose, lists or quotes in the same section. Preserve other manual breaks, protected boundaries and explicit page-start requirements. Flag sparse interior preview pages for review.
 
 ### F05 — required table behavior
 

@@ -118,6 +118,9 @@ function validateRoles(input: Parsed, assignments: Roles) {
     assignments, capabilities: {}, conflicts: [], rules: [] })
 }
 
+// Match the entire paragraph, never the truncated preview sent to the model.
+const sectionLabel = /^(?:\d+[.)]? +)?(?:podsumowanie|wnioski(?: końcowe)?|zakończenie|wstęp|wprowadzenie|bibliografia|materiały źródłowe|literatura|introduction|conclusions?|references|bibliography):?$/iu
+
 function requirements(input: Parsed) {
   const sources = new Map<string,z.infer<typeof SourceLocation>>()
   const seen = new Set<string>()
@@ -308,8 +311,17 @@ export class AnalysisSession {
     const {segments,patches,...extracted} = readingResult
     const corrected = new Map(corrections.map(a => [a.id,a]))
     if (corrected.size !== corrections.length) reject()
+    const byId = new Map(blocks.map((block,i)=>[block.id,i]))
     const assignments = model.map(a => {
       const assignment = corrected.get(a.id) ?? { ...a }
+      const i = byId.get(a.id)!
+      const detail = details[i]!
+      if (!input.previousRoles && !corrected.has(a.id) && blocks[i]!.standalonePageBreak &&
+          proseRoles.has(a.role)) assignment.role = "unknown"
+      if (!input.previousRoles && !corrected.has(a.id) && blocks[i]!.kind==="paragraph" && !blocks[i]!.protected &&
+          !detail.fields && !detail.images && !detail.parentId && !/^(?:TOC|Heading[23])/i.test(detail.style ?? "") &&
+          (proseRoles.has(a.role) || a.role==="bibliography" || a.role==="unknown") &&
+          sectionLabel.test(detail.text?.normalize("NFC").trim() ?? "")) assignment.role = "heading1"
       corrected.delete(a.id)
       return assignment
     })

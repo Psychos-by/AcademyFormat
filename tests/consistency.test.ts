@@ -82,13 +82,13 @@ test("a table interrupts the post-heading scope and a missing match cannot broad
   expect(result.unmatched).toHaveLength(1)
 })
 
-test("T06 an independent v3 profile controls DOCX typography and keeps unrelated shading and borders",async()=>{
+test("T06 an independent v4 profile controls DOCX typography and keeps unrelated shading and borders",async()=>{
   const original = replace(fixture("B"),s=>s.replace("</w:tcPr>",'<w:shd w:fill="AAFFAA"/></w:tcPr>'))
   const doc = await openManuscript(original)
   const table = doc.blocks.find(b=>b.kind==="table")!
   const assignments = doc.blocks.map(({id},i)=>({id,role:i===0?"body":id===table.id?"dataTable":"unknown"}))
   const profile:Profile = {
-    id:"lab",version:"v3",label:"Lab",option:"Lab",description:"",aliases:[],
+    id:"lab",version:"v4",label:"Lab",option:"Lab",description:"",aliases:[],
     rules:{body:{fontFamily:"Arial",fontSizePt:10,color:"2468AC",firstLineMm:0},
       dataTable:{tableText:{all:{fontFamily:"Courier New",fontSizePt:9}}}},
   }
@@ -114,4 +114,66 @@ test("T06 an independent v3 profile controls DOCX typography and keeps unrelated
 test("T06 profile settings pass through the same bounds as explicit rules",()=>{
   expect(()=>expandProfile({id:"lab",version:"v1",label:"Lab",option:"Lab",description:"",aliases:[],
     rules:{body:{fontSizePt:-5}}},[],[])).toThrow()
+})
+
+const page = '<w:br w:type="page"/>'
+async function sections(content:string[],labels:string[],preset="apa7-pl") {
+  const doc = await openManuscript(replace(fixture("A"),s=>s.replace(/<w:body>[\s\S]*?<\/w:body>/,
+    "<w:body>"+content.map(paragraph).join("")+"</w:body>")))
+  const session = new AnalysisSession(new FakeProvider(request=>({
+    assignments:request.blocks.map(({id},i)=>({id,role:labels[i]??"unknown"})),
+  })))
+  const result = await session.analyze({...doc,preset})
+  const ops = plan({schemaVersion:1,documentId:doc.documentId,blocks:doc.blocks,assignments:result.assignments,
+    capabilities:docxCapabilities,rules:result.rules,conflicts:[]})
+  return {doc,result,ops,session}
+}
+
+test("T02 T07 standalone section titles get heading formatting before the first-prose correction", async()=>{
+  const {doc,result,session} = await sections([
+    text("Podsumowanie"),text("Podsumowanie wyników badania."),text("Drugi akapit."),
+    text("MATERIAŁY ŹRÓDŁOWE"),text("References"),text("Wnioski"),text("Wstęp"),
+  ],["conclusions","conclusions","body","bibliography","contents","quote","titlePage"])
+  expect(result.model[0]!.role).toBe("conclusions")
+  const corrected = await session.analyze({...doc,preset:"apa7-pl",
+    corrections:[{id:doc.blocks[0]!.id,role:"body"}]})
+  expect(corrected.assignments[0]!.role).toBe("body")
+  expect(result.assignments.slice(0,7).map(a=>a.role)).toEqual([
+    "heading1","conclusions","body","heading1","contents","quote","titlePage",
+  ])
+  const change = await session.analyze({...doc,previousRoles:result.assignments,prior:result.rules,
+    requirements:[{source,text:"Pierwszy akapit po tytułach musi być bez wcięcia"}]})
+  const ops = plan({schemaVersion:1,documentId:doc.documentId,blocks:doc.blocks,assignments:change.assignments,
+    capabilities:docxCapabilities,rules:change.rules,conflicts:[]})
+  const ps = xml(await doc.revise(ops)).split("<w:p>").slice(1)
+  expect(ps[0]).toContain('w:pStyle w:val="Heading1"')
+  expect(ps[0]).toContain('w:jc w:val="center"')
+  expect(ps[0]).toContain('w:firstLine="0"')
+  expect(ps[1]).toContain('w:firstLine="0"')
+  expect(ps[2]).toContain('w:firstLine="720"')
+})
+
+test.each(["apa7","apa7-pl"])("T02 %s removes only isolated subsection breaks and checks the exact target",async preset=>{
+  const {doc,ops} = await sections([
+    text("Cover"),page,text("Title"),text("List"),page,text("Subsection"),
+    text("Body"),page,text("Detail"),text("More"),page,text("Chapter"),
+    text("Inline")+page,text("Another"),text("Last"),page+'<w:tab/>',text("Final"),
+  ],["titlePage","unknown","heading2","list","unknown","heading2","body","body","heading3",
+    "body","unknown","heading1","body","heading2","body","unknown","heading2"],preset)
+  expect(ops.filter(o=>o.removeBreakId).map(o=>o.removeBreakId).sort()).toEqual([doc.blocks[4]!.id,doc.blocks[7]!.id].sort())
+  const bytes = await doc.revise(ops)
+  expect(xml(bytes).split(page)).toHaveLength(5)
+  expect(xml(bytes).match(/<w:p>/g)).toHaveLength(15)
+  expect(xml(await doc.revise([])).split(page)).toHaveLength(7)
+  await expect(doc.validate(replace(bytes,s=>s.replace(page,"")),ops)).rejects.toThrow()
+  await expect(doc.revise(ops.map(o=>o.removeBreakId ? {...o,removeBreakId:doc.blocks[0]!.id} : o)))
+    .rejects.toThrow("Invalid page break removal")
+})
+
+test("T02 explicit page start overrides the subsection default",async()=>{
+  const {doc,result} = await sections([text("Body"),page,text("Title")],["body","unknown","heading2"])
+  const rules = result.rules.map(r=>r.feature==="pageBreakBefore" ? {...r,value:true,source} : r)
+  const ops = plan({schemaVersion:1,documentId:doc.documentId,blocks:doc.blocks,assignments:result.assignments,
+    capabilities:docxCapabilities,rules,conflicts:[]})
+  expect(xml(await doc.revise(ops))).toContain(page)
 })

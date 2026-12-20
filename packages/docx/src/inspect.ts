@@ -29,6 +29,17 @@ const kinds: ReadonlyMap<string, Physical["kind"]> = new Map([
 ])
 const descendants = (el: Element, local: string) => Array.from(el.getElementsByTagNameNS(W,local))
 
+// Only a standalone page-break run can be discarded. Reject even bookmarks,
+// formatting, revision markup and non-Word children in the same paragraph.
+function standaloneBreak(p:Element) {
+  const run = p.firstChild
+  const br = run?.firstChild
+  return p.parentNode?.localName==="body" && p.childNodes.length===1 &&
+    run?.namespaceURI===W && run.localName==="r" && run.childNodes.length===1 &&
+    br?.namespaceURI===W && br.localName==="br" && !br.childNodes.length &&
+    (br as Element).getAttributeNS(W,"type")==="page"
+}
+
 function inventory(pkg: Awaited<ReturnType<typeof readPackage>>) {
   const anchors = new Map<string, Anchor>()
   const blocks: Physical[] = []
@@ -61,6 +72,7 @@ function inventory(pkg: Awaited<ReturnType<typeof readPackage>>) {
       if (parentId) detail.parentId = parentId
       if (position && kind !== "table") detail.position = {...position}
       if (kind === "paragraph") {
+        if (standaloneBreak(el)) block.standalonePageBreak = true
         const content = descendants(el,"*")
         detail.text = content.map(node => {
           if (node.localName === "t") return node.textContent
@@ -211,11 +223,27 @@ export async function openManuscript(input: Uint8Array, confirmedHeaders: readon
     return {groups,layout}
   }
 
+  function removeBreaks(inventoryAnchors:Map<string,Anchor>, operations:readonly Operation[]) {
+    const targets = new Set(operations.map(op=>op.rule.target))
+    for (const {removeBreakId,rule} of operations) {
+      if (!removeBreakId) continue
+      const gap = inventoryAnchors.get(removeBreakId)?.element
+      const heading = inventoryAnchors.get(rule.target)?.element
+      let next = gap?.nextSibling
+      while (next?.nodeType===3 && !next.textContent?.trim()) next = next.nextSibling
+      if (rule.feature!=="pageBreakBefore" || rule.value || !gap || !standaloneBreak(gap) ||
+          physical.get(removeBreakId)?.protected || targets.has(removeBreakId) ||
+          next!==heading || heading?.localName!=="p") throw Error("Invalid page break removal")
+      gap.parentNode!.removeChild(gap)
+    }
+  }
+
   async function renderParts(operations: readonly Operation[]) {
     const {groups,layout} = changes(operations)
     if (!groups.size && !layout.size) return pkg.parts
     const copy = await readPackage(pkg.original)
     const fresh = inventory(copy)
+    removeBreaks(fresh.anchors,operations)
     const styles = headingStyles(copy)
     for (const op of operations) if (op.normalizeIndent) {
       const node = fresh.anchors.get(op.rule.target)!.element
@@ -263,33 +291,37 @@ export async function openManuscript(input: Uint8Array, confirmedHeaders: readon
       const part = output.parts.get(path)
       if (!part || !original.equals(part)) throw Error("Unexpected DOCX change")
     }
+    // Align original and saved paragraphs only after checking each planned deletion.
+    const reference = parsed.some(op=>op.removeBreakId) ? await readPackage(pkg.original) : pkg
+    const referenceAnchors = reference===pkg ? anchors : inventory(reference).anchors
+    if (reference!==pkg) removeBreaks(referenceAnchors,parsed)
     // Independently read back the serialized formatting. Stable IDs are tied
     // to original bytes, so pair elements by their preserved document order.
     if (parsed.length) {
       const pairs = new Map<Element,Element>()
       for (const tag of ["p","tbl"]) {
         const saved = descendants(output.body.documentElement!,tag)
-        const original = descendants(pkg.body.documentElement!,tag)
+        const original = descendants(reference.body.documentElement!,tag)
         if (saved.length!==original.length) throw Error("Changed document structure")
         original.forEach((node,i)=>pairs.set(node,saved[i]!))
       }
       for (const {rule} of parsed) {
-        const node = pairs.get(anchors.get(rule.target)!.element)
+        const node = pairs.get(referenceAnchors.get(rule.target)!.element)
         if (node) verifyFormatting(node,rule)
       }
     }
     const captions = new Set(parsed.filter(op => op.rule.feature === "captionParts")
-      .map(op => anchors.get(op.rule.target)!.element))
+      .map(op => referenceAnchors.get(op.rule.target)!.element))
     const indices = new Set<number>()
-    if (captions.size) descendants(pkg.body.documentElement!,"p").forEach((p,i) => {
+    if (captions.size) descendants(reference.body.documentElement!,"p").forEach((p,i) => {
       if (captions.has(p)) indices.add(i)
     })
-    const normalized = new Set(parsed.filter(op=>op.normalizeIndent).map(op=>anchors.get(op.rule.target)!.element))
+    const normalized = new Set(parsed.filter(op=>op.normalizeIndent).map(op=>referenceAnchors.get(op.rule.target)!.element))
     const indentIndices = new Set<number>()
-    if (normalized.size) descendants(pkg.body.documentElement!,"p").forEach((p,i)=>{
+    if (normalized.size) descendants(reference.body.documentElement!,"p").forEach((p,i)=>{
       if (normalized.has(p)) indentIndices.add(i)
     })
-    if (parsed.length && protectedXml(output.body,parsed,indices) !== protectedXml(pkg.body,parsed,indices,indentIndices))
+    if (parsed.length && protectedXml(output.body,parsed,indices) !== protectedXml(reference.body,parsed,indices,indentIndices))
       throw Error("Edit changed protected content")
     if (parsed.some(op => physical.get(op.rule.target)?.kind === "footnote") &&
         protectedXml(output.docs.get(footnotes)!,parsed) !== protectedXml(pkg.docs.get(footnotes)!,parsed))

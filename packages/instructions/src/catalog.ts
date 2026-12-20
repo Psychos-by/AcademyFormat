@@ -25,8 +25,8 @@ const common = {
   quote:{...flush,leftIndentMm:12.7},bibliography:{...flush,leftIndentMm:12.7,firstLineMm:-12.7},
   list:paragraph,caption:flush,
   heading1:{...heading,headingLevel:1,alignment:"center"},
-  heading2:{...heading,headingLevel:2},
-  heading3:{...heading,headingLevel:3,italic:true},
+  heading2:{...heading,pageBreakBefore:false,headingLevel:2},
+  heading3:{...heading,pageBreakBefore:false,headingLevel:3,italic:true},
   dataTable:{
     clearHeaderShading:true,
     tableBorders:{top:"single",bottom:"single",headerBottom:"single",left:"none",right:"none",
@@ -36,10 +36,10 @@ const common = {
 } satisfies Profile["rules"]
 const description = "Defaults include Times New Roman 12 pt and double spacing. Review manual checks, including citations and page numbering, after formatting."
 export const profiles = [
-  {id:"apa7",version:"v3",label:"APA 7",option:"APA 7",aliases:["apa7","apa 7"],description,
+  {id:"apa7",version:"v4",label:"APA 7",option:"APA 7",aliases:["apa7","apa 7"],description,
     review:apaReview("apa7"),rules:{...common,section:{paperSize:"Letter",
       marginTopMm:25.4,marginBottomMm:25.4,marginLeftMm:25.4,marginRightMm:25.4}}},
-  {id:"apa7-pl",version:"v3",label:"Polish APA 7",option:"APA 7 (Polish)",aliases:["apa7-pl"],description,
+  {id:"apa7-pl",version:"v4",label:"Polish APA 7",option:"APA 7 (Polish)",aliases:["apa7-pl"],description,
     review:apaReview("apa7-pl"),rules:{...common,footnote:paragraph,section:{
       marginTopMm:25,marginBottomMm:25,marginLeftMm:25,marginRightMm:25}}},
 ] as const satisfies readonly Profile[]

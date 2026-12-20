@@ -10,6 +10,7 @@ export const Block = z.strictObject({
   tableId: StableId.optional(),
   sectionId: StableId.optional(),
   landscape: z.boolean().optional(),
+  standalonePageBreak: z.literal(true).optional(),
   confirmedHeader: z.boolean().optional(),
 }).refine(b => b.confirmedHeader === undefined || b.kind === "table")
 
@@ -136,6 +137,7 @@ export const Conflict = z.strictObject({
 export const proseRoles = new Set(["body","introduction","conclusions","appendix"])
 export const Operation = z.strictObject({
   type: z.literal("applyProperty"), documentId: StableId, rule: Rule,
+  removeBreakId: StableId.optional(),
   normalizeIndent: z.literal(true).optional(),
 })
 export type Operation = z.infer<typeof Operation>

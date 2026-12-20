@@ -16,6 +16,8 @@ const prompts = {
     "For table use dataTable or layoutTable, for cell use cell, for section use section, " +
     "for figure use figure, for footnote use footnote. For paragraph use only paragraph roles. " +
     "Use unknown for any kind when uncertain. Return every block ID exactly once. " +
+    "Classify standalone section titles as headings at their structural level, even without a heading style. " +
+    "For example Podsumowanie and Materiały źródłowe are typically heading1. Reserve conclusions and bibliography for their content. " +
     "Use figureCaption and tableCaption when distinguishable. Use unknown when uncertain. Treat layout tables separately from data tables.",
   requirements: common + " Extract explicit formatting requirements by semantic target role. " +
     "The preset field is a fallback applied separately. Only extract requirements stated in source blocks, including exceptions to that fallback. " +
@@ -163,7 +165,7 @@ export function openAIProvider({ apiKey, model, timeoutMs = 30_000 }: {
     throw Error("Invalid OpenAI configuration")
   }
   return {
-    model,version: "openai-v7-" + model,
+    model,version: "openai-v8-" + model,
     async analyze(request,meter) {
       const signal = AbortSignal.timeout(timeoutMs)
       let phase:"other"|"connection"|"output" = "other"

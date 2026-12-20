@@ -21,6 +21,17 @@ export function plan(input: unknown): Operation[] {
 
   const titleSections = new Set(data.blocks.filter(b => assignments.get(b.id)?.role === "titlePage")
     .map(b => b.sectionId).filter(Boolean))
+  const breakBefore = new Map<string,string>()
+  const targets = new Set(data.rules.map(rule=>rule.target))
+  for (const [i,block] of data.blocks.entries()) {
+    const gap = data.blocks[i-1]
+    const before = data.blocks[i-2]
+    if (!gap?.standalonePageBreak || gap.protected || targets.has(gap.id) || !before || before.protected ||
+        before.sectionId!==block.sectionId || gap.sectionId!==block.sectionId ||
+        assignments.get(gap.id)?.role!=="unknown") continue
+    const preceding = assignments.get(before.id)!.role
+    if (proseRoles.has(preceding) || preceding==="list" || preceding==="quote") breakBefore.set(block.id,gap.id)
+  }
   const keys = new Set<string>()
   const ids = new Set<string>()
   const operations: Operation[] = []
@@ -56,6 +67,8 @@ export function plan(input: unknown): Operation[] {
     keys.add(key)
     ids.add(ruleId)
     operations.push({ type: "applyProperty", documentId: data.documentId, rule,
+      ...(feature==="pageBreakBefore" && rule.value===false && (role==="heading2" || role==="heading3") &&
+        breakBefore.has(target) ? {removeBreakId:breakBefore.get(target)!} : {}),
       ...(feature==="firstLineMm" && proseRoles.has(role) ? {normalizeIndent:true as const} : {}) })
   }
   return operations.sort((a,b) => {
