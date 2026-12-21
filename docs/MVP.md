@@ -24,6 +24,15 @@ A student supplies one existing DOCX and formatting requirements. The service re
 7. Offer Undo instead of history. Confirm with “Undo the latest change? All changes from your last request will be lost. Your change count will stay the same.” Cancel keeps the current result. Undo restores the previous successful result and its requirements. There is no redo. Disable Undo at the initial result.
 8. Download the current validated result with `_formatMyWork` before either extension or delete the session. Explain that PDF fonts and page breaks can differ from Word. Display the local expiry date and time beside the correction count. New sessions and their bookmarks expire 14 days after session creation.
 
+## Preview and revision page
+
+Show students what formatting changed and what still needs their attention when the result opens. Keep the original/formatted preview, request form, Undo and downloads easy to reach on desktop and mobile.
+
+- Lead with the number of distinct items with verified formatting changes. Break down the total by category, including paragraphs, headings, tables, captions and page setup. Count one paragraph once even when several properties changed. Count cell and border edits under their parent table. Label the ten-request allowance separately as follow-up requests used.
+- Compare effective formatting in the immutable original and the current validated result, including inherited styles and direct overrides. Exclude unchanged, protected, skipped and unverifiable items from the total. Distinguish a verified no-change result from incomplete comparison coverage. Avoid unsupported claims about word counts or compliance.
+- Show up to three concrete examples with location, previous value, new value and source. Let students expand the full breakdown and inspect the original and formatted preview. Link directly to a page only when the location is reliable.
+- Show distinct actionable review items separately from general guidance. Explain what was skipped and why. Include the title-page reminder when applicable. Update the report with each successful revision or Undo. A failed request leaves the previous report and files together.
+
 ## Requirements policy
 
 AI reconciles initial guides, notes and requested presets together. Prefer explicit instructions over examples and preset defaults. Explain conflict decisions with sources. When a safe choice is unavailable, preserve the affected content and report the limitation. Protect the title page by default.
@@ -43,6 +52,14 @@ Each later request overrides earlier requirements only where the same targets an
 | F07 | Notes and references | Apply footnote typography, spacing and indentation. Format bibliography paragraphs including hanging indents. Preserve citation software fields, hyperlinks, source text and entry order. |
 | F08 | Pagination and contents | Preserve existing fields and numbering. Support continuous page numbering, alignment, typography and hiding first-page number in simple sections. Keep existing TOC fields. When requested by the student or required by a guide and missing, insert one editable Word TOC from heading levels 1–3. Avoid duplicating manual contents. Verify rendered page numbers and request refresh on open where supported. Warn if cached page numbers may be stale. |
 | F09 | Presets | Apply only verified layout rules. Keep manual guidance for unsupported and conditional rules distinct from applied settings. Retain the standard and source links across corrections and Undo. Support Polish characters and document language metadata. List unsupported rules, especially citation conversion. |
+
+### F04 — mandatory title-page separation
+
+Detect a leading title page even when it consists of only a few unstyled lines with no explicit break. Consider the institution, author, thesis title, supervisor, place and year together with the start of the next section. A single heading alone is insufficient evidence. Preserve title-page content, formatting, images and layout tables. Leave title-page design to the student.
+
+Start the first following content on a fresh page in both the editable DOCX and the preview, whether it is an abstract, contents, introduction or other opening text. Respect existing page and section boundaries. Avoid duplicate breaks and blank pages across revisions. Show a visible reminder in the formatting summary whenever a title page is detected, including when it was already separated. Suggested wording is “Title page detected. Please check and format it in Word according to your institution’s requirements.”
+
+If the boundary is uncertain or cannot be safely applied, preserve the original layout and tell the user to check the separation manually. When there is no title page, leave the opening content on its original page and omit the title-page reminder.
 
 ### F03–F04 — consistent prose and headings
 

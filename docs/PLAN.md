@@ -7,10 +7,10 @@ Read [agent instructions](../AGENTS.md), [scope](MVP.md), [contracts and decisio
 | Field | Current value |
 |---|---|
 | Last update | 2026-12-20 |
-| Phase | P13q complete locally. APA v5 and semantic sections verified with offline replay. P13m original failure unconfirmed. P13l remains blocked. P13j and P14 ready. |
-| Resume at | Exercise prose, mainText, headings and afterHeading with synthetic live examples in P13m. Then use R02 heading boundaries for the P13j TOC fixture. P14 Linux isolation is independent. |
-| Next technical decision | Define the Linux worker sandbox, font set and network separation before trusting VPS previews. |
-| Last verification | P13q passed 193 offline tests, 16 native integration tests across runs, web build and a local DOCX/PDF replay. See 2026-12-20 log. Release checks remain NOT RUN. |
+| Phase | P13u is the highest priority and next to implement. P13q complete locally. P13m remains open. P13v is mandatory before release. P13j and P14 are ready. P13l remains blocked. |
+| Resume at | Start P13u with a synthetic original and result covering an unchanged paragraph, one paragraph with three edits, a table border change and a protected table. Verify counts before building the preview summary. Resume P13m live checks and P13v title-page separation after P13u. |
+| Next technical decision | Define which effective before/after properties the DOCX adapter can verify and how to associate each difference with its source and location. |
+| Last verification | P13q passed 193 offline tests, 16 native integration tests across runs, web build and a local DOCX/PDF replay. P13v gap reproduced in two previews. Release checks remain NOT RUN. |
 | Blockers | Full APA Publication Manual unavailable for P13l. Earlier synthetic probes returned 429, later local live structure calls succeeded. Word, Zotero and Linux font fidelity remain unverified. |
 | Working tree | Client built locally. Restart the API/worker and submit a fresh job to use v5. No migration. Preserve old job history. |
 
@@ -47,6 +47,8 @@ Use TODO, ACTIVE, BLOCKED or DONE. A TODO row is ready when all dependencies are
 | P13i | DONE | P13h | Resolve standalone apa7 instructions and add missing TOC generation to release scope. | D18, 2026-12-18 log |
 | P13j | TODO | P13i | Before release, generate a missing native Word TOC from headings 1–3 on explicit request or guide requirement. Preserve manual and existing contents, validate generated fields and PDF pagination, warn on ambiguity and verify refresh in Word. | T05, T12 |
 | P13k | DONE | P13i | Optional APA standard selection, expanded versioned rules and manual checks, guide and correction precedence. | D19, 2026-12-18 log |
+| P13u | TODO | P13q | Highest priority, next. Redesign the preview and revision page to show verified formatting totals, a breakdown, before/after examples and remaining checks. Keep comparison, adjustments, Undo and downloads accessible. Verify counts across revisions on desktop and mobile. | [R01 research](FORMATIGO.md), T09 workflow cases. Implementation pending. |
+| P13v | TODO | P13q | Mandatory before release. Detect a title page even without styles or a break, protect its contents, start the next content on a fresh page and show a manual formatting reminder. Verify missing, existing and ambiguous boundaries in DOCX, PDF and the browser. | F04, T02, T09, T12. Failure reproduced 2026-12-20. |
 | P13q | DONE | P13p | Separate section context from block roles, reconcile heading depth and apply grouped formatting with scoped exceptions. | D24, tests/consistency.test.ts, 2026-12-20 log |
 | P13p | DONE | P13o | Correct standalone section labels and remove redundant subsection page breaks with preservation checks. | D23, tests/consistency.test.ts, 2026-12-20 replay |
 | P13o | DONE | P13n | Centralize configurable standards and prove independent formatting using a non-APA profile. | D22, tests/consistency.test.ts, 2026-12-20 log |
@@ -55,7 +57,7 @@ Use TODO, ACTIVE, BLOCKED or DONE. A TODO row is ready when all dependencies are
 | P13l | BLOCKED | P13k | Audit v2 against every clause of both standards, fill missing rules and verify unsupported guidance. | Public APA checklist and examples do not include every manual exception. Full Publication Manual unavailable in workspace. |
 | R02 | DONE | P13k | Review generated Polish paper and actual APA 7 result for formatting and structural gaps. | [Audit](APA7-RESULT-AUDIT.md), 2026-12-18 log |
 | P14 | TODO | P13h | Complete Docker Compose startup for the VPS, documented limits, isolation, expiry, provider disclosure and error handling. Build E, run automated T01–T11 and T13 from clean setup and link results. | — |
-| P15 | TODO | P14, P13j | Verify release candidate. Run live synthetic OpenAI checks, desktop Word and Zotero checks, T01–T13, and document limitations. Fill release record below. No release with unverified required cases. | — |
+| P15 | TODO | P14, P13j, P13v | Verify release candidate. Run live synthetic OpenAI checks, desktop Word and Zotero checks, T01–T13, and document limitations. Fill release record below. No release with unverified required cases. | — |
 
 Dependencies allow independent work on guides, rendering and persistence once their contracts exist. If a task grows, split it into numbered subtasks here, retain its parent exit criteria and document remaining work.
 
@@ -298,3 +300,15 @@ Append a short entry for every working session. Keep the latest actionable state
 - `pnpm check` passed strict typing and 193 offline tests. `pnpm build:web` passed with existing directive warnings. `node --test --test-concurrency=1 tests/browser.integration.ts tests/api.integration.ts tests/preview.integration.ts tests/persistence.integration.ts` passed 14 preview and persistence checks. The scripted fixture had targeted abstract text as body. Updated the demo to apply general prose rules to the introduction and check that abstract settings stay separate. `node --test --test-concurrency=2 tests/browser.integration.ts tests/api.integration.ts` passed the browser including structure summary, downloads and Undo. The API assertion still expected body and was changed to check both introduction and abstract. `node --test tests/api.integration.ts` then passed. Reviewed diffs and ran `git diff --check` successfully.
 - Offline replay used stored structure predictions from the original with equivalent short justification and post-heading requests. Confirmed 16 justified paragraphs including both conclusion paragraphs, six centered major headings, two left-aligned subheadings, two isolated breaks removed, four rendered pages and no missing fonts. Review copies are private and subject to session cleanup. No changes to saved revisions or original files.
 - Skipped live model and desktop Word checks. Mixed natural-language requests and unusual section names still depend on model interpretation. Next verify new targets with synthetic live examples in P13m.
+
+### 2026-12-20 — Mandatory title-page separation
+
+- Added P13v to docs/PLAN.md as a P15 dependency. Updated F04 in docs/MVP.md and the T02, T09 and T12 cases in docs/ACCEPTANCE.md.
+- Read-only local check with Node and PDF.js confirmed the introduction starts on the same page as eight preceding title lines in both saved and replayed previews. The current protection for title blocks does not ensure a page boundary. Reviewed the diff and ran `git diff --check`. No application changes or new acceptance runs.
+- Next build a synthetic unstyled title followed immediately by the introduction. Guard against false positives and duplicate blank pages. Keep the new checks NOT RUN until implementation is verified.
+
+### 2026-12-20 — P13u prioritized for the preview and revision page
+
+- Updated docs/{PLAN,MVP,ACCEPTANCE}.md. Reviewed docs/FORMATIGO.md and apps/web/{main,Summary}.tsx. The current summary groups rules and the counter measures follow-up requests. Neither measures verified formatting differences.
+- Reviewed the diff and ran `git diff --check`. Planning only. Browser and comparison tests remain NOT RUN. Preserve the pending P13v title-page requirement.
+- Next implement the synthetic comparison cases in T09. Inherited settings and repeated edits can inflate totals if measured from planned operations.
