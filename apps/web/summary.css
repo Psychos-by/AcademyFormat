@@ -1,48 +1,63 @@
-.format-summary {
-  font-size: 13px;
-  line-height: 1.5;
-  color: #475268;
-  overflow-wrap: anywhere;
+.results {
+  max-width:1080px; margin:auto; display:grid; grid-template-columns:minmax(0,1fr) 260px;
+  align-items:start; gap:28px 5%; overflow-wrap:anywhere; --green:#137052;
 }
-.format-summary h2 {
-  margin: 0 0 12px;
-  font-size: 17px;
-  color: #202638;
+.results > * { grid-column:1; min-width:0; }
+.results h2,.results h3,.results p { margin:0 }
+.results h2 { font-size:23px; letter-spacing:-.03em }
+.results p { color:var(--muted); font-size:14px }
+.results .downloads { grid-area:1/2/span 8/3; position:sticky; top:20px; display:grid; gap:8px }
+.downloads .primary { margin-top:6px }
+.result-name > span { display:flex; gap:7px; align-items:center; font-weight:600; color:var(--green); margin-bottom:9px }
+.result-name svg { flex:none }
+.stats { margin-top:22px; display:flex; gap:8%; align-items:center }
+.stats > *, .stats h2 { font-size:15px; font-weight:500; line-height:1.3; letter-spacing:0; color:var(--muted) }
+.stats b { display:block; font-size:36px; line-height:1.2; letter-spacing:-.04em; color:#202338 }
+.stats h2 b,.improvement b,.diff strong { color:var(--green) }
+.stats button { background:none; border:none; text-align:left; padding:0 }
+.stats button,.stats button b,.checks h3 { color:var(--accent) }
+.improvements .panel { margin-top:16px; padding-block:0 }
+.improvement[open] { padding-bottom:18px }
+.improvement + .improvement,.rule { border-top:1px solid var(--line) }
+.improvement summary { display:flex; align-items:center; justify-content:space-between; padding-block:14px; cursor:pointer; font-size:18px; font-weight:600 }
+.improvement summary::-webkit-details-marker { display:none }
+.improvement summary svg { color:var(--muted) }
+.improvement[open] summary svg { transform:rotate(180deg) }
+.improvement summary:hover { color:var(--accent) }
+.improvement b { font-size:24px; margin-right:4px }
+.diff { display:grid; grid-template-columns: minmax(0,1fr) minmax(0,1.25fr) auto; align-items:center; gap:10px; margin-top:10px }
+.diff span + span { color:var(--muted) }
+.diff span svg { vertical-align:middle; margin-inline:4px }
+#review { padding:18px 22px; background:#fff4df; color:#713d0a; border-left:3px solid #e6a544; border-radius:0 12px 12px 0; scroll-margin-top:135px }
+#review h2 { display:flex; align-items:center; gap:8px; font-size:19px }
+#review ul { margin:8px 0 0; padding-left:20px }
+#review li + li { margin-top:5px }
+.checks summary,.changes label { font-size:19px; font-weight:600; cursor:pointer }
+.checks h3 { margin:24px 0 4px; font-size:17px }
+.checks h4 { margin:15px 0 6px; color:var(--muted); font-size:14px }
+.checks section { scroll-margin-top:125px }
+#review-rules h3 { color:#85460e }
+#review button { background:none; border:0; padding:0; text-decoration:underline; font-weight:600 }
+.results summary:focus-visible { outline:3px solid #a8a3ff; outline-offset:2px }
+.fixed { display:inline-flex; align-items:center; gap:4px; color:var(--green); font-size:14px; font-weight:600; white-space:nowrap; justify-self:end }
+.rule { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:12px; font-size:14px; padding-block:9px }
+.usage { display:flex; flex-wrap:wrap; justify-content:space-between; gap:5px 12px; font-size:14px; padding-block:9px }
+.changes textarea { overflow:hidden; resize:none; font-size:16px }
+.changes p { font-size:13px; margin-top:8px }
+@media(max-width:800px) {
+  .results { display:flex; flex-direction:column; align-items:stretch; gap:20px }
+  .results .downloads { top:0; z-index:2; padding:10px; display:flex; flex-wrap:wrap; gap:4px; box-shadow:0 4px 14px #1a235210 }
+  .downloads h2 { display:none }
+  .downloads p { width:100%; text-align:center; font-size:13px }
+  .downloads button { flex:1; margin:0; padding:10px 3px; font-size:13px; gap:4px; min-height:44px }
+  .results:has(textarea:focus) .downloads { position:static }
+  .results :is(button,summary,textarea) { scroll-margin-top:115px }
+  .stats { gap:6% }
+  .stats > *, .stats h2 { font-size:14px }
+  .stats b { font-size:30px }
 }
-.format-summary h3 {
-  margin: 18px 0 6px;
-  font-size: 14px;
-  color: #202638;
+@media(max-width:540px) {
+  .diff { grid-template-columns:minmax(0,1fr) auto; gap:1px 10px }
+  .diff .fixed { grid-column:2; grid-row:1/3 }
+  .results .panel:not(.downloads) { padding-inline:16px }
 }
-.format-summary ul {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-}
-.format-summary li {
-  padding: 7px 0;
-  white-space: pre-line;
-}
-.format-summary li::first-line {
-  color: #28334a;
-  font-weight: 550;
-}
-.format-summary li + li {
-  border-top: 1px solid #eef0f6;
-}
-.format-summary summary, .format-summary button {
-  cursor: pointer;
-  font: inherit;
-  font-weight: 550;
-  color: #5146ce;
-  padding: 7px 0;
-  border: none;
-  background: none;
-}
-.format-summary p {
-  margin: 10px 0 0;
-  color: #606b7f;
-}
-.standard { background: #f6f7fb; padding: 12px; border-radius: 10px; margin-bottom: 12px }
-.standard details details { border-top: 1px solid #dfe1e9 }
-.standard a { color: #5146ce }

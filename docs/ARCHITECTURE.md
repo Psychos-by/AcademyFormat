@@ -242,3 +242,27 @@ Join chunk predictions by ID in document order. Derive a section and block role 
 Whole Polish and English section labels start semantic regions. Subheadings retain context. For short numbered headings, reconcile written depth through level three when the model or native style supports a heading. Numbering alone cannot promote a list entry. Respect explicit corrections. Protected and nested paragraphs cannot start a semantic section. Recognize an otherwise unknown paragraph only with supporting label or style evidence. Extend D23 to isolated breaks before numbered main chapters through a versioned profile setting. This keeps pagination consistent when correcting a misclassified subsection.
 
 Separate general prose and all-heading targets from individual sections and heading levels. The provider names restricted chapters mainText to avoid ambiguous body instructions. A short exact Polish or English justification request is resolved locally. Keep mixed instructions on the provider path. Expand a group to concrete eligible IDs and prefer a narrower exception for the same property in that request. Later corrections continue to replace overlapping properties. Verify saved alignment in the DOCX adapter. A prompt-only change would leave section inference dependent on chunk boundaries.
+
+## D25 — Verified results on the preview page, 2026-12-21
+
+Count distinct changed paragraphs, headings, captions, references, tables, footnotes and page setup sections relative to the immutable original. One table owns all its cell changes. Comparing requested rules or XML writes alone would inflate totals when direct formatting repeats inherited settings. Comparing with the previous revision would lose the initial work and misrepresent Undo.
+
+The DOCX adapter validates the candidate before pairing retained original blocks with the saved inventory in order. Only explicitly verified paragraph removals can shift those positions. It reads supported effective properties from the two packages, including direct formatting, applicable style chains and defaults. Operations identify the property and its source. Use the same eligible text runs as the writer. Compare corresponding table cells before grouping, observe cell overrides, and report border layout and line style. Weight and color alone are outside this border measurement. Report manual prefix and break removal separately within the affected item.
+
+Omit unverifiable values from the count. Incomplete inheritance, unsupported theme values, ambiguous border conflicts and uncertain mixtures can cause partial coverage. Counts describe verified differences in supported settings, not physical rendering parity, document compliance or a word count. Keep the report in the existing private revision JSON and publish with the validated files. Failed jobs cannot replace the last successful report. An older revision without evidence is explicitly unavailable. No schema migration, new model call or public artifact is needed.
+
+Reliable mapping to rendered page positions is unavailable after repagination. Avoid estimated page links.
+
+## D26 — Results and gallery, 2026-12-21
+
+Render every verified difference grouped by category, property and original/final values. Deduplicate item IDs within each row. Keep the edit allowance separate. The DOCX comparison records one status per resolved operation keyed by rule ID. Unverifiable comparisons take precedence over a change in the same compound rule. Equal observed values mean unchanged. Group equivalent checks by source, scope, property and setting. Unmatched instructions remain visible but do not increase the count. Older revisions lack this evidence, so omit unavailable totals. Keep APA references, source audit and classification internals off the results page.
+
+Replace the embedded scrolling viewer with small canvases near the viewport and a native modal for full-size rendering. Load the original only on request. The gallery locks background scrolling and uses transforms for zoom and pan. Keep downloads outside the modal and always tied to the selected formatted revision. Billing remains outside MVP.
+
+### P13x — Actionable rule checks
+
+Keep verified differences available within individually collapsed categories. Prioritize checks by status before source. A missing baseline alone cannot establish a change. Reserve manual review for uncertainty about the saved value, including ambiguous compound results. Group these checks under one task linking to their requested settings. Older unverified records lack this distinction and stay in the No change needed group alongside missing original formatting evidence. Neither those records nor inapplicable rules create manual tasks.
+
+### P13z — Numbered downloads
+
+Read the original filename, validated artifact and successful revision ordinal together. The session serializes jobs, so rank READY versions within the session by creation time and ID. This works for existing revisions without a migration. Undo returns to an earlier ordinal while a later edit gets a fresh number. Failed requests, retries before publication and downloads consume no numbers. The API supplies the same stem for both formats. Only the browser paints the translucent FormatMyWork.com text over completed PDF canvases.

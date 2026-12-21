@@ -150,3 +150,17 @@ export const PlanningInput = z.strictObject({
   rules: z.array(Rule),
   conflicts: z.array(Conflict),
 })
+
+// Only verified differences belong here. Keep this separate from planned rules
+// and from the number of successful follow-up requests in a session.
+export type FormattingComparison = {
+  items:{
+    id:string
+    category:"paragraph"|"heading"|"table"|"caption"|"pageSetup"|"footnote"|"reference"
+    location:string
+    changes:{feature:string,before:string,after:string,source:Rule["source"],detail?:string}[]
+  }[]
+  checks?:{ruleId:string,status:"changed"|"unchanged"|"unverified"|"unconfirmedOutput"|"inapplicable"}[]
+  unverified:number
+  unverifiedByFeature?:Record<string,number>
+}

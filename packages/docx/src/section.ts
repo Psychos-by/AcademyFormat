@@ -87,3 +87,27 @@ export function formatSection(section: Element, rules: readonly Rule[]) {
     }
   }
 }
+
+// An implicit Word page size or margin may be locale dependent. Only report
+// measurements stored in the section, never the writer's creation defaults.
+export function sectionValue(section:Element,feature:Rule["feature"]) {
+  const elements = Array.from(section.childNodes).filter((n):n is Element=>n.nodeType===1 && n.namespaceURI===W)
+  const mm = (value:number)=>Number((value*25.4/1440).toFixed(2))
+  if (Object.hasOwn(marginKeys,feature)) {
+    const key = marginKeys[feature as keyof typeof marginKeys]
+    const margins = elements.find(e=>e.localName==="pgMar")
+    if (margins?.hasAttributeNS(W,key)) return mm(length(margins,key,0))+" mm"
+  }
+  if (feature!=="paperSize" && feature!=="orientation") return
+  const size = elements.find(e=>e.localName==="pgSz")
+  const orientation = size?.getAttributeNS(W,"orient")
+  if (feature==="orientation" && orientation) return orientation==="landscape" ? "Landscape" : "Portrait"
+  if (!size?.hasAttributeNS(W,"w") || !size.hasAttributeNS(W,"h")) return
+  const w = length(size,"w",0), h = length(size,"h",0)
+  if (feature==="orientation") return w>h ? "Landscape" : "Portrait"
+  const short = Math.min(w,h), long = Math.max(w,h)
+  for (const [name,[width,height]] of Object.entries(paper)) {
+    if (short===width && long===height) return name
+  }
+  return mm(short)+" × "+mm(long)+" mm"
+}

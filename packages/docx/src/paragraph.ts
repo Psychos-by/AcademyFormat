@@ -62,7 +62,7 @@ function font(props: Element, rule: Rule) {
   }
 }
 
-function textRuns(p: Element, inCell: boolean) {
+export function textRuns(p: Element, inCell: boolean) {
   let depth = 0
   return Array.from(p.getElementsByTagNameNS(W,"r")).filter(run => {
     let node = run.parentNode
@@ -210,6 +210,10 @@ function apply(p: Element, rules: readonly Rule[], inCell: boolean, headingStyle
   }
 }
 
+export function captionBoundary(value:string) {
+  return /^\s*(?:Rysunek|Rys\.|Rycina|Ryc\.|Tabela|Tab\.|Figure|Fig\.|Table)\s+\d+(?:\.\d+)*(?:[.:]|\s*[-–—])?\s+(?=\S)/iu.exec(value)?.[0].length
+}
+
 // A boundary can fall inside a run. Clone only plain text runs, retaining
 // every existing property and every character, including separator whitespace.
 function formatCaption(p: Element, rule: Extract<Rule,{feature:"captionParts"}>) {
@@ -225,7 +229,7 @@ function formatCaption(p: Element, rule: Extract<Rule,{feature:"captionParts"}>)
     return content[0]
   })
   const value = texts.map(t => t.textContent).join("")
-  const boundary = /^\s*(?:Rysunek|Rys\.|Rycina|Ryc\.|Tabela|Tab\.|Figure|Fig\.|Table)\s+\d+(?:\.\d+)*(?:[.:]|\s*[-–—])?\s+(?=\S)/iu.exec(value)?.[0].length
+  const boundary = captionBoundary(value)
   if (!boundary) throw Error("Ambiguous caption")
   let offset = 0
   for (const [i,text] of texts.entries()) {

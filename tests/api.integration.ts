@@ -82,6 +82,10 @@ test("P13a native API and worker", async t=>{
   assert.equal(ready.report.guides[1].filename,"źródło14.txt")
   assert.equal(ready.report.originalHash,sha(fixture("AB")))
   assert.notEqual(ready.report.documentHash,ready.report.originalHash)
+  assert.equal(ready.report.comparison.items.length,1)
+  assert.equal(ready.report.comparison.unverified,0)
+  const [sizeChange] = ready.report.comparison.items[0].changes
+  assert.deepEqual([sizeChange.before,sizeChange.after,sizeChange.source.sourceId],["11 pt","14 pt",guides[1]])
   const status = ()=>get(a,"session")
   const {expiresAt} = await status()
   assert.ok(Math.abs(Date.parse(expiresAt)-Date.now()-14*86400000)<120000)
@@ -107,6 +111,7 @@ test("P13a native API and worker", async t=>{
   assert.deepEqual(failed.report,{error:"Revision failed",stage:"rendering"})
   assert.equal((await status()).changeCount,0)
   assert.equal(sha(await request(a,path+"/download",200)),ready.report.documentHash)
+  assert.deepEqual((await get(a,path)).report.comparison,ready.report.comparison)
   await request(a,child+"/download",404)
   await post(a,child+"/retry",{})
   const lost = (await store.claim())!
@@ -115,6 +120,9 @@ test("P13a native API and worker", async t=>{
   await assert.rejects(store.publish(lost.lease,Buffer.from("late"),Buffer.from("late")))
   const revised = await get(a,child)
   assert.equal(revised.state,"READY",JSON.stringify(revised.report.stage))
+  assert.deepEqual(revised.report.comparison.items.map((item:{category:string})=>item.category),
+    ["paragraph","table","table"])
+  assert.equal(revised.report.comparison.items[0].changes[0].after,"12 pt")
   assert.equal(revised.report.originalHash,ready.report.originalHash)
   assert.notEqual(revised.report.documentHash,ready.report.documentHash)
   assert.equal(await submit(a,update),child)
@@ -129,6 +137,8 @@ test("P13a native API and worker", async t=>{
   await workOnce(store,provider)
   const changed = await get(a,second)
   assert.equal(size(changed),14)
+  assert.equal(changed.report.comparison.items[0].changes[0].before,"11 pt")
+  assert.equal(changed.report.comparison.items[0].changes[0].after,"14 pt")
   assert.deepEqual(borders(changed),borders(revised))
   const undo = {currentId:changed.id,confirmed:true}
   await request(a,"undo",400,{...undo,confirmed:false})
@@ -149,6 +159,7 @@ test("P13a native API and worker", async t=>{
   base = await listen()
   assert.deepEqual(await status(),{expiresAt,filename:"test.docx",currentId:revised.id,jobId:null,changeCount:2,canUndo:true})
   assert.equal(sha(await request(a,child+"/download",200)),revised.report.documentHash)
+  assert.deepEqual((await get(a,child)).report.comparison,revised.report.comparison)
   const third = await submit(a,{currentId:revised.id,notes:"italic captions"})
   await workOnce(store,provider)
   const caption = await get(a,third)

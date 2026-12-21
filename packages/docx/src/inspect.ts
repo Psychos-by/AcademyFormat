@@ -2,6 +2,7 @@ import { createHash } from "node:crypto"
 import { Block, Operation, safeTitleSetting, type Rule } from "@academy/core"
 import { zipSync } from "fflate"
 import { XMLSerializer, type Document, type Element } from "@xmldom/xmldom"
+import { compareFormatting } from "./compare.ts"
 import { headingStyles } from "./headings.ts"
 import { applyPagination, hasToc } from "./pagination.ts"
 import { formatParagraph, normalizeIndent } from "./paragraph.ts"
@@ -284,7 +285,7 @@ export async function openManuscript(input: Uint8Array, confirmedHeaders: readon
     return copy.parts
   }
 
-  async function validate(candidate: Uint8Array, operations: readonly Operation[] = []) {
+  async function check(candidate: Uint8Array, operations: readonly Operation[]) {
     const parsed = Operation.array().parse(operations)
     const output = await readPackage(candidate)
     const expected = await renderParts(parsed)
@@ -328,7 +329,34 @@ export async function openManuscript(input: Uint8Array, confirmedHeaders: readon
     if (parsed.some(op => physical.get(op.rule.target)?.kind === "footnote") &&
         protectedXml(output.docs.get(footnotes)!,parsed) !== protectedXml(pkg.docs.get(footnotes)!,parsed))
       throw Error("Edit changed protected note content")
+    return {output,parsed}
+  }
+
+  async function validate(candidate:Uint8Array, operations:readonly Operation[] = []) {
+    const {output} = await check(candidate,operations)
     return Uint8Array.from(output.original)
+  }
+
+  async function compare(candidate:Uint8Array, operations:readonly Operation[], assignments:readonly {id:string,role:string}[]) {
+    const {output,parsed} = await check(candidate,operations)
+    if (!parsed.length) return {items:[],checks:[],unverified:0}
+    const saved = inventory(output)
+    const roles = new Map(assignments.map(a=>[a.id,a.role]))
+    const removed = new Set(parsed.map(op=>op.removeBreakId).filter(Boolean))
+    // Stable IDs belong to the immutable original. After validation, pair all
+    // retained blocks by order, including cells, implicit sections and notes.
+    const retained = blocks.filter(b=>!removed.has(b.id))
+    if (retained.length!==saved.blocks.length) throw Error("Unexpected comparison inventory")
+    const positions = new Map(details.map(d=>[d.id,d.position]))
+    const pairs = retained.map(({id,kind,tableId},i)=>{
+      const other = saved.blocks[i]!
+      if (other.kind!==kind) throw Error("Changed comparison target")
+      const position = positions.get(id)
+      return {id,role:roles.get(id) ?? "unknown",protected:physical.get(id)!.protected,before:anchors.get(id)!.element,
+        after:saved.anchors.get(other.id)!.element,confirmedHeader:physical.get(id)!.confirmedHeader===true,
+        ...(tableId ? {tableId} : {}),...(kind==="cell" && position ? {position} : {})}
+    })
+    return compareFormatting(pkg,output,pairs,parsed)
   }
 
   async function revise(operations: readonly Operation[]) {
@@ -337,7 +365,7 @@ export async function openManuscript(input: Uint8Array, confirmedHeaders: readon
     const parts = await renderParts(parsed)
     return validate(zipSync(Object.fromEntries(parts)),parsed)
   }
-  return {documentId, blocks: Array.from(physical.values(),b => ({...b})), details, warnings, validate, revise}
+  return {documentId, blocks: Array.from(physical.values(),b => ({...b})), details, warnings, validate, revise, compare}
 }
 
 // Independently compare everything except supported formatting nodes. The exact

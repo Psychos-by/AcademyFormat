@@ -260,14 +260,23 @@ export class Store {
   }
 
   async download(credential: string, revision: string, kind: "document" | "preview" | "originalPreview") {
+    return (await this.downloadFile(credential,revision,kind)).bytes
+  }
+
+  async downloadFile(credential: string, revision: string, kind: "document" | "preview" | "originalPreview") {
     return this.#transaction(async db => {
       const owner = await this.#owner(db, credential)
-      const row = required((await db.query<Artifact>(`
-        SELECT a.* FROM artifacts a JOIN revisions r USING(session_id)
+      // Count only completed versions, including previous branches after Undo.
+      const row = required((await db.query<Artifact & {original_name:string|null, version:number}>(`
+        SELECT a.*, original.filename AS original_name,
+          (SELECT count(*)::int FROM revisions v WHERE v.session_id=r.session_id AND v.state='READY'
+            AND (v.created_at,v.id)<=(r.created_at,r.id)) AS version
+        FROM artifacts a JOIN revisions r USING(session_id)
+        JOIN artifacts original ON original.session_id=r.session_id AND original.id=r.original_id
         WHERE r.session_id=$1 AND r.id=$2 AND r.state='READY' AND r.id=(SELECT current_id FROM sessions WHERE id=$1)
           AND a.id=CASE $3::text WHEN 'document' THEN r.document_id
             WHEN 'preview' THEN r.preview_id WHEN 'originalPreview' THEN r.original_preview_id END`, [owner, revision, kind])).rows[0])
-      return this.#read(row)
+      return {bytes:await this.#read(row),filename:row.original_name,version:row.version}
     })
   }
 

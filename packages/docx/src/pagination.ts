@@ -157,3 +157,12 @@ export function applyPagination(pkg:Package, section:Element, rules:readonly Rul
     else throw Error("Unexpected pagination rule")
   }
 }
+
+export function paginationValue(pkg:Package, feature:"pageNumbering"|"refreshToc") {
+  if (feature==="refreshToc") {
+    const flag = pkg.docs.get("word/settings.xml")?.getElementsByTagNameNS(W,"updateFields")[0]
+    return flag && !["0","false","off"].includes(flag.getAttributeNS(W,"val") ?? "") ? "On" : "Off"
+  }
+  // The writer only supports adding a PAGE field to an unnumbered document.
+  return Array.from(pkg.docs.values()).some(doc=>hasField(doc,/^\s*PAGE\b/i)) ? "Page numbers" : "No page numbers"
+}

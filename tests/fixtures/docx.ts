@@ -21,7 +21,7 @@ const thesis = [
   p(run("Słowa kluczowe: pomiar, próba")),
   p(field('TOC \\o "1-3" \\h', "Wstęp 2")),
   p(run("Wstęp"), "Heading1"),
-  p(run("Zażółć gęślą jaźń.", "<w:i/>") + run("Powierzchnia 2 m") +
+  p(run("Zażółć gęślą jaźń.", '<w:i/><w:sz w:val="22"/>') + run("Powierzchnia 2 m", '<w:sz w:val="22"/>') +
     run("2", '<w:vertAlign w:val="superscript"/>') + reference),
   p(run("1. Metoda", '<w:b/><w:sz w:val="32"/>')),
   '<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>' + run("Pomiar") + '</w:p>',

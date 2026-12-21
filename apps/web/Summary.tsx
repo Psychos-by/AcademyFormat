@@ -1,30 +1,33 @@
-import { profileFor } from "@academy/instructions/catalog"
-import { useState } from "react"
-import type { Rule } from "@academy/core"
+import { ArrowRight, Check as CheckIcon, ChevronDown, CircleAlert } from "lucide-react"
+import type { FormattingComparison, Rule } from "@academy/core"
 import "./summary.css"
 
 export type Report = {
-  standard?: {id:string,version:string,checks:Record<string,string[]>,sources:{url:string,label:string}[]}
+  comparison?: FormattingComparison
+  pages?: number
   error?: string
   stage?: string
   rules: Rule[]
   assignments: { id: string, role: string }[]
-  classification?: { id: string, section: string | null, blockRole: string }[]
-  outline: { id: string, kind: string, text?: string, protected?: boolean }[]
-  decisions: { target: string, feature: string, candidates: Rule[], ruleId: string | null, reason: string }[]
+  outline: { id: string, kind: string, parentId?:string }[]
   guides: { sourceId: string, filename: string }[]
   guideWarnings: { page: number }[][]
   documentWarnings: { target: string, reason: string }[]
   warnings: { source: Rule["source"], reason: string }[]
-  unknown: string[]
   skipped: { target: string, reason: string }[]
   unmatched: Rule[]
-  unsupported: string[]
   sparsePages?: number[]
   missingFonts: string[]
 }
 
+const terms:Record<string,string> = {
+  firstLineMm:"First-line indent",keepWithNext:"Keep with next paragraph",dataTable:"Table",
+  pageBreakBefore:"Start on a new page",tableText:"Cell text",refreshToc:"Update contents",
+  "protected-layout":"Check tables with a custom layout. Their formatting was preserved.",
+  "nested-table":"Check nested tables. Their formatting was preserved.",
+}
 function label(key: string) {
+  if (terms[key]) return terms[key]
   return key.replace(/(Pt|Mm)$/, "").replace(/([A-Z0-9])/g, " $1").replaceAll("-", " ")
     .toLowerCase().replace(/^./, c => c.toUpperCase())
 }
@@ -47,93 +50,190 @@ function format(key: string, value: unknown): string {
   return Object.entries(value).map(([field, setting]) => label(field) + " " + format(field, setting)).join(", ")
 }
 
-// A manuscript can have thousands of identical rules or unclassified blocks.
-function Rows({ items }: { items: string[] }) {
-  const [limit, setLimit] = useState(8)
-  return <>
-    <ul>{items.slice(0, limit).map((text, i) => <li key={i}>{text}</li>)}</ul>
-    {items.length > limit && <button type="button" onClick={() => setLimit(limit + 50)}>Show more ({items.length - limit})</button>}
-  </>
-}
-
-export function Summary({ report }: { report: Report }) {
-  const roles = new Map(report.assignments.map(a => [a.id, a.role]))
-  const blocks = new Map(report.outline.map((b, i) => [b.id,
-    label(b.kind) + " · block " + (i + 1) + (b.text ? " — " + b.text : "")]))
-  const outline = new Map(report.outline.map(b=>[b.id,b]))
-  const structure:string[] = []
-  const counts = new Map<string,number>()
-  for (const {id,section,blockRole} of report.classification ?? []) {
-    const block = outline.get(id)
-    if (!block || block.protected || !section) continue
-    const name = section==="body" ? "Main text" : label(section)
-    if (blockRole==="paragraph") counts.set(name,(counts.get(name) ?? 0)+1)
-    if (/^heading[123]$/.test(blockRole)) structure.push(name+" · "+label(blockRole)+" — "+(block.text ?? ""))
-  }
+function describeSource(report:Report) {
   const guides = new Map(report.guides.map(g => [g.sourceId, g.filename]))
-  function source(s: Rule["source"]) {
+  return function source(s: Rule["source"]) {
     switch (s.kind) {
-      case "guide": return (guides.get(s.sourceId) ?? "Guide") + " · " + s.blockId.replaceAll("-", " ")
+      case "guide": return (guides.get(s.sourceId) ?? "Guide") + (s.page ? " · page "+s.page : "")
       case "note": return "Your instructions · line " + s.line
-      case "preset": return (profileFor(s.sourceId)?.label ?? s.sourceId) + " · " + s.version
+      case "preset": return "Selected standard"
       case "override": return "Your adjustment"
     }
   }
-  const heading = (target: string, feature: string) => label(roles.get(target) ?? target) + " · " + label(feature).toLowerCase()
-  const grouped = new Map<string, number>()
-  for (const r of report.rules) {
-    const text = heading(r.target, r.feature) + " — " + format(r.feature, r.value) + "\n" + source(r.source)
-    grouped.set(text, (grouped.get(text) ?? 0) + 1)
+}
+
+function reviewItems(report:Report) {
+  const source = describeSource(report)
+  const warned = new Set(report.documentWarnings.map(w=>w.target))
+  const title = new Set(report.assignments.filter(a=>a.role==="titlePage").map(a=>a.id))
+  const outline = new Map(report.outline.map(b=>[b.id,b]))
+  const skip = new Map<string,Set<string>>()
+  function record(id:string,reason:string) {
+    if (title.has(id)) return
+    const targets = skip.get(reason) ?? new Set<string>()
+    targets.add(id)
+    skip.set(reason,targets)
   }
-  const settings = Array.from(grouped, ([text, count]) => text + (count > 1 ? " · " + count + " blocks" : ""))
-  const choices = new Set(report.decisions.map(d => [
-    heading(d.target, d.feature) + (d.ruleId ? "" : " unchanged"),
-    ...d.candidates.map(c => (c.ruleId === d.ruleId ? "Selected " : "") + format(c.feature, c.value) + " · " + source(c.source)),
-    d.reason,
-  ].join("\n")))
+  for (const w of report.documentWarnings) {
+    if (w.reason!=="toc-refresh-required") record(w.target,label(w.reason))
+  }
+  for (const s of report.skipped) {
+    // Paragraphs in table cells are intentionally excluded from the prose pass.
+    const parentId = outline.get(s.target)?.parentId
+    if (parentId && outline.get(parentId)?.kind==="cell") continue
+    if (s.reason==="protected" && warned.has(s.target)) continue
+    record(s.target,s.reason==="protected" ? "Check protected content in Word. Its formatting was preserved."
+      : "Check table headers in Word. We couldn’t identify the header row.")
+  }
   const notices = new Set([
+    ...(title.size ? ["Check the title page in Word against your institution’s formatting requirements."] : []),
+    ...(report.documentWarnings.some(w=>w.reason==="toc-refresh-required") ?
+      ["Refresh the table of contents in Word to update page numbers."] : []),
     ...(report.sparsePages?.length ? ["Check page breaks on pages with little text · "+report.sparsePages.join(", ")] : []),
     ...report.missingFonts.map(font => "Preview may substitute " + font + "."),
     ...report.guideWarnings.flatMap((warnings, i) => warnings.map(w =>
       report.guides[i]?.filename + " · page " + w.page + " had no readable text.")),
     ...report.warnings.map(w => source(w.source) + " — " + w.reason),
-    ...report.documentWarnings.map(w => w.reason === "toc-refresh-required"
-      ? "Refresh the table of contents in Word to update page numbers."
-      : label(w.reason) + " left unchanged · " + blocks.get(w.target)),
-    ...report.skipped.map(s => (s.reason === "protected" ? "Protected" : "Header unconfirmed") + " · " + blocks.get(s.target)),
-    ...report.unmatched.map(r => "No match for " + heading(r.target, r.feature) + " · " + source(r.source)),
+    ...Array.from(skip,([reason,ids])=>ids.size>1 ? reason+" ("+ids.size+")" : reason),
   ])
-  return <section className="format-summary">
-    <h2>Formatting summary</h2>
-    {report.standard && <div className="standard">
-      <strong>{profileFor(report.standard.id)?.label ?? report.standard.id} · {report.standard.version}</strong>
-      <p>Base settings can be overridden. {profileFor(report.standard.id)?.description}</p>
-      <details>
-        <summary>Manual checks for this standard</summary>
-        <p>These are reference guidelines. The app has not verified them. Follow your assignment when it differs.</p>
-        {Object.entries(report.standard.checks).map(([topic,items])=>
-          <details key={topic}><summary>{topic}</summary><Rows items={items}/></details>)}
-        {report.standard.sources.map(s=><p key={s.url}><a href={s.url} target="_blank" rel="noreferrer">{s.label}</a></p>)}
-      </details>
-    </div>}
-    {(structure.length>0 || counts.size>0) && <details>
-      <summary>Document structure</summary>
-      {counts.size>0 && <p>Ordinary paragraphs by section<br/>
-        {[...counts].map(([name,n])=>name+" ("+n+")").join(" · ")}</p>}
-      {structure.length>0 && <Rows items={structure} />}
-    </details>}
-    {settings.length ? <Rows items={settings} /> : <p>No formatting rules applied.</p>}
-    {choices.size > 0 && <><h3>Conflicting instructions</h3><Rows items={[...choices]} /></>}
-    {notices.size > 0 && <><h3>Check before submitting</h3><Rows items={[...notices]} /></>}
-    {report.unknown.length > 0 && <details>
-      <summary>Unclassified blocks ({report.unknown.length})</summary>
-      <p>No direct rules applied to these blocks.</p>
-      <Rows items={report.unknown.map(id => blocks.get(id) ?? id)} />
-    </details>}
-    {guides.size > 0 && <details>
-      <summary>Guidelines ({guides.size})</summary>
-      <Rows items={[...guides.values()]} />
-    </details>}
-    <p>Unsupported features include {report.unsupported.map(key => label(key).toLowerCase()).join(", ")}.</p>
+  return [...notices]
+}
+
+type Item = FormattingComparison["items"][number]
+const names = {paragraph:"paragraph",heading:"heading",table:"table",caption:"caption",
+  pageSetup:"page setup",footnote:"footnote",reference:"reference"}
+type Status = NonNullable<FormattingComparison["checks"]>[number]["status"]
+type Check = {source:string, description:string, states:Set<Status>}
+
+export function results(report:Report) {
+  const roles = new Map(report.assignments.map(a=>[a.id,a.role]))
+  const guides = new Map(report.guides.map(g=>[g.sourceId,g.filename]))
+  const rules = new Map(report.rules.map(r=>[r.ruleId,r]))
+  const groups = new Map<string,Check>()
+  function add(rule:Rule,state:Status) {
+    const s = rule.source
+    const source = s.kind==="guide" ? "Guidelines · "+(guides.get(s.sourceId) ?? "Uploaded file")
+      : s.kind==="preset" ? "Selected standard" : "Your instructions"
+    const role = roles.get(rule.target) ?? (state==="inapplicable" ? rule.target : "document")
+    const scope = role==="body" ? "Main text" : role==="unknown" ? "Document" : label(role)
+    const description = scope+" · "+label(rule.feature)+" · "+format(rule.feature,rule.value)
+    const key = JSON.stringify([source,description])
+    const check = groups.get(key) ?? {source,description,states:new Set<Status>()}
+    check.states.add(state)
+    groups.set(key,check)
+  }
+  for (const {ruleId,status} of report.comparison?.checks ?? []) {
+    const rule = rules.get(ruleId)
+    if (rule) add(rule,status)
+  }
+  for (const rule of report.unmatched) add(rule,"inapplicable")
+  const checks = [...groups.values()].sort((a,b)=>priority.indexOf(status(a))-priority.indexOf(status(b)))
+  const review = checks.some(c=>status(c)==="Needs review")
+  const checked = checks.filter(c=>[...c.states].some(s=>s!=="inapplicable")).length
+  return {checks,checked,review,notices:reviewItems(report),comparison:report.comparison}
+}
+
+type Result = ReturnType<typeof results>
+export function Outcome({result}:{result:Result}) {
+  const {comparison,checked,notices,review} = result
+  const tasks = notices.length+Number(review)
+  const n = comparison?.items.length
+  return <div className="stats">
+    {n ? <h2><b>{n}</b> {n===1?"item":"items"} formatted</h2> :
+      <h2>{!comparison ? "No change report for this version" : comparison.unverified ? "We couldn’t confirm any changes" : "No formatting changes"}</h2>}
+    {comparison?.checks && <div><b>{checked}</b> {checked===1?"rule":"rules"} checked</div>}
+    {!!tasks && <button onClick={()=>document.getElementById("review")?.focus()}>
+      <b>{tasks}</b> to review ↓</button>}
+  </div>
+}
+
+function groupBy<T,K>(items:T[],key:(item:T)=>K) {
+  const groups = new Map<K,T[]>()
+  for (const item of items) {
+    const k = key(item)
+    const group = groups.get(k) ?? []
+    group.push(item)
+    groups.set(k,group)
+  }
+  return groups
+}
+
+function Fixed() {
+  return <strong className="fixed"><CheckIcon size={16} strokeWidth={2.5} aria-hidden/> Fixed</strong>
+}
+
+function Improvements({items}:{items:Item[]}) {
+  const groups = groupBy(items,i=>i.category)
+  return <section className="improvements">
+    <h2>What improved</h2>
+    <p>Expand a category to compare the original and final formatting.</p>
+    <div className="panel">
+      {[...groups].map(([category,group])=>{
+        const rows = new Map<string,{feature:string,before:string,after:string,ids:Set<string>}>()
+        for (const item of group) for (const {feature,before,after} of item.changes) {
+          const key = JSON.stringify([feature,before,after])
+          const row = rows.get(key) ?? {feature,before,after,ids:new Set<string>()}
+          row.ids.add(item.id)
+          rows.set(key,row)
+        }
+        return <details className="improvement" key={category}>
+          <summary><span><b>{group.length}</b> {names[category]}{group.length===1?"":"s"}</span>
+            <ChevronDown size={20} aria-hidden/>
+          </summary>
+          {[...rows].map(([key,row])=><div key={key} className="diff">
+            <span>{label(row.feature)} · {row.ids.size}</span>
+            <span>{row.before} <ArrowRight size={16} aria-label="changed to"/> <strong>{row.after}</strong></span>
+            <Fixed/>
+          </div>)}
+        </details>
+      })}
+    </div>
   </section>
+}
+
+const priority = ["Needs review","Fixed","No change needed","Not relevant"] as const
+function status({states}:Check):typeof priority[number] {
+  if (states.has("unconfirmedOutput")) return "Needs review"
+  if (states.has("changed")) return "Fixed"
+  return states.has("unchanged") || states.has("unverified") ? "No change needed" : "Not relevant"
+}
+
+const guidance = {
+  "Needs review":"In Word, check the settings below against the listed values. Request a change only if they differ.",
+  "Fixed":"We confirmed a change in the saved document.",
+  "No change needed":"You don’t need to make any edits for these settings.",
+  "Not relevant":"No matching content was found. No action is needed.",
+}
+
+export function Summary({result}:{result:Result}) {
+  const {comparison,checks,notices,review} = result
+  function showReview() {
+    const list = document.querySelector<HTMLDetailsElement>(".checks")
+    if (list) list.open = true
+    document.getElementById("review-rules")?.focus()
+  }
+  return <>
+    {!!comparison?.items.length && <Improvements items={comparison.items}/>}
+    {(!!notices.length || review) && <section id="review" tabIndex={-1}>
+      <h2><CircleAlert aria-hidden size={21}/> Needs attention</h2>
+      <ul>{notices.map(text=><li key={text}>{text}</li>)}
+        {review && <li>We couldn’t confirm some settings in the finished file. <button onClick={showReview}>See what to check in Word</button></li>}
+      </ul>
+    </section>}
+    {!!checks.length && <details className="panel checks">
+      <summary>What we checked</summary>
+      {[...groupBy(checks,status)].map(([name,entries])=>
+        <section key={name} id={name==="Needs review"?"review-rules":undefined} tabIndex={-1}>
+          <h3>{name} · {entries.length}</h3>
+          <p>{guidance[name]}</p>
+          {[...groupBy(entries,c=>c.source)].map(([source,rows])=><div key={source}>
+            <h4>{source}</h4>
+            {rows.map(c=><div className="rule" key={c.description}>
+              <span>{c.description}</span>
+              {name==="Fixed" && <Fixed/>}
+            </div>)}
+          </div>)}
+        </section>)}
+    </details>}
+  </>
 }

@@ -11,7 +11,7 @@ button, textarea, input, select { font: inherit; color: inherit }
 button { cursor: pointer }
 button:disabled { cursor: default; opacity: .55 }
 button:focus-visible, .drop:focus-within, textarea:focus, select:focus { outline: 3px solid #a8a3ff; outline-offset: 2px }
-.top, .brand, .primary, .quiet, .usage, .notice, .result-bar, .file {
+.top, .brand, .primary, .quiet, .usage, .notice, .file {
   display: flex;
   align-items: center;
   gap: 9px;
@@ -93,19 +93,6 @@ form .primary { width: 100% }
 [role="alert"] { color: #903e13; background: #fff2df; white-space: pre-line; overflow-wrap: anywhere }
 .spinner { animation: turn 1s linear infinite }
 @keyframes turn { to {transform: rotate(360deg)} }
-.result-bar,.usage { justify-content: space-between }
-.result-bar { margin-bottom: 22px }
-.result-bar h1 { font-size: 27px }
-.workspace { display: grid; grid-template-columns: minmax(0,1fr) 360px; gap: 22px; align-items: start }
-.viewer { position: sticky; top: 16px; min-width: 0 }
-.viewer > p { font-size: 13px; color: var(--muted); text-align: center }
-.changes { margin-bottom: 16px }
-.usage { margin-bottom: 12px }
-.changes label { font-size: 14px; color: var(--muted) }
-@media (max-width: 900px) {
-  .workspace { grid-template-columns: minmax(0,1fr) }
-  .viewer { position: static }
-}
 @media (max-width: 640px) {
   .top { padding: 12px 4%; flex-wrap: wrap; gap: 4px }
   .brand { font-size: 16px; gap: 5px }
@@ -115,13 +102,7 @@ form .primary { width: 100% }
   .files { grid-template-columns: minmax(0,1fr); gap: 16px }
   .drop { padding: 13px 6px; gap: 3px }
   .tile { display: none }
-  .result-bar { flex-wrap: wrap }
-  .result-bar h1 { font-size: 21px }
-  .result-bar button { padding: 10px; font-size: 13px }
 }
-.changes p { font-size: 13px; color: var(--muted) }
-.result-bar h1 { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere }
-.result-bar button { flex: none }
 body:has(.processing) { overflow: hidden }
 .processing {
   position: fixed;

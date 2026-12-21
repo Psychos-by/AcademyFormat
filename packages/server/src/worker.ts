@@ -88,7 +88,7 @@ export async function workOnce(store:Store, provider:AnalysisProvider, render = 
     const candidate = await manuscript.revise(operations)
     await advance("validation")
     await store.progress(lease,"VALIDATING",report)
-    await manuscript.validate(candidate,operations)
+    const comparison = await manuscript.compare(candidate,operations,analysis.assignments)
     const expected = digest(candidate)
     await advance("rendering")
     await store.progress(lease,"RENDERING",report)
@@ -102,7 +102,7 @@ export async function workOnce(store:Store, provider:AnalysisProvider, render = 
     await advance("publication")
     if (!active) throw Error("Unavailable")
     await store.publish(lease,document,preview,{originalPreview:before.preview,
-      report:{...report,operations,...metadata,originalPages:before.pages,originalPreviewHash:before.previewHash}})
+      report:{...report,operations,comparison,...metadata,originalPages:before.pages,originalPreviewHash:before.previewHash}})
     // Publication settles its step atomically with the READY state.
   } catch (error) {
     await finish?.(false)

@@ -132,14 +132,15 @@ export function createApi(store:Store, provider:"offline"|"openai" = "offline",u
   for (const kind of ["document","preview","originalPreview"] as const) {
     const suffix = {document:"download",preview:"preview",originalPreview:"original-preview"}[kind]
     app.get(route+"/"+suffix,async (req,reply)=>{
-      const bytes = await store.download(token(req),revisionId(req),kind)
-      if (kind === "document") {
-        const {filename} = await store.status(token(req))
-        const name = (filename ?? "document.docx").replace(/\.docx$/i,"_formatMyWork.docx")
+      const {bytes,filename,version} = await store.downloadFile(token(req),revisionId(req),kind)
+      reply.type(kind==="document" ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document" : "application/pdf")
+      if (kind!=="originalPreview") {
+        const suffix = "_formatMyWork_rev"+version+(kind==="document"?".docx":".pdf")
+        const name = (filename ?? "document.docx").replace(/\.docx$/i,suffix)
         const encoded = encodeURIComponent(name).replace(/['()*]/g,c=>"%"+c.charCodeAt(0).toString(16))
-        reply.type("application/vnd.openxmlformats-officedocument.wordprocessingml.document")
-          .header("Content-Disposition",`attachment; filename="document_formatMyWork.docx"; filename*=UTF-8''${encoded}`)
-      } else reply.type("application/pdf")
+        const disposition = kind==="document" ? "attachment" : "inline"
+        reply.header("Content-Disposition",`${disposition}; filename="document${suffix}"; filename*=UTF-8''${encoded}`)
+      }
       return reply.send(bytes)
     })
   }

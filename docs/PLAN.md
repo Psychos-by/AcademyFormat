@@ -6,13 +6,13 @@ Read [agent instructions](../AGENTS.md), [scope](MVP.md), [contracts and decisio
 
 | Field | Current value |
 |---|---|
-| Last update | 2026-12-20 |
-| Phase | P13u is the highest priority and next to implement. P13q complete locally. P13m remains open. P13v is mandatory before release. P13j and P14 are ready. P13l remains blocked. |
-| Resume at | Start P13u with a synthetic original and result covering an unchanged paragraph, one paragraph with three edits, a table border change and a protected table. Verify counts before building the preview summary. Resume P13m live checks and P13v title-page separation after P13u. |
-| Next technical decision | Define which effective before/after properties the DOCX adapter can verify and how to associate each difference with its source and location. |
-| Last verification | P13q passed 193 offline tests, 16 native integration tests across runs, web build and a local DOCX/PDF replay. P13v gap reproduced in two previews. Release checks remain NOT RUN. |
+| Last update | 2026-12-21 |
+| Phase | P13z versioned exports, watermark and consolidated checks implemented locally. P13m remains active, P13v is mandatory before release, P13j and P14 are ready. P13l remains blocked. |
+| Resume at | Exercise prose, mainText, headings and afterHeading with synthetic live examples for P13m. Then test P13v with a short unstyled title immediately followed by an introduction. |
+| Next technical decision | Define safe title-page boundary evidence. P13u displays the reminder for recognized title blocks. Automatic separation belongs to P13v. |
+| Last verification | P13z passed 207 offline tests, Chromium, persistence, API on retry and the web build. See 2026-12-21 log. Formal release checks remain NOT RUN. |
 | Blockers | Full APA Publication Manual unavailable for P13l. Earlier synthetic probes returned 429, later local live structure calls succeeded. Word, Zotero and Linux font fidelity remain unverified. |
-| Working tree | Client built locally. Restart the API/worker and submit a fresh job to use v5. No migration. Preserve old job history. |
+| Working tree | P13u, P13w, P13x, P13y and P13z are local changes after 1aca806. Restart the API/worker for numbered download headers and new report evidence. No backfill for older revisions. |
 
 ## How to track work
 
@@ -47,7 +47,11 @@ Use TODO, ACTIVE, BLOCKED or DONE. A TODO row is ready when all dependencies are
 | P13i | DONE | P13h | Resolve standalone apa7 instructions and add missing TOC generation to release scope. | D18, 2026-12-18 log |
 | P13j | TODO | P13i | Before release, generate a missing native Word TOC from headings 1–3 on explicit request or guide requirement. Preserve manual and existing contents, validate generated fields and PDF pagination, warn on ambiguity and verify refresh in Word. | T05, T12 |
 | P13k | DONE | P13i | Optional APA standard selection, expanded versioned rules and manual checks, guide and correction precedence. | D19, 2026-12-18 log |
-| P13u | TODO | P13q | Highest priority, next. Redesign the preview and revision page to show verified formatting totals, a breakdown, before/after examples and remaining checks. Keep comparison, adjustments, Undo and downloads accessible. Verify counts across revisions on desktop and mobile. | [R01 research](FORMATIGO.md), T09 workflow cases. Implementation pending. |
+| P13u | DONE | P13q | Redesign the preview and revision page to show verified formatting totals, a breakdown, before/after examples and remaining checks. Keep comparison, adjustments, Undo and downloads accessible. Verify counts across revisions on desktop and mobile. | [R01 research](FORMATIGO.md), T09 workflow cases. D25, tests/comparison.test.ts, 2026-12-21 verification. |
+| P13w | DONE | P13u | Single-column results, thumbnail gallery, all verified improvements and rule outcomes, streamlined downloads without APA reference panels. | D26, T09, tests/browser.integration.ts and tests/comparison.test.ts, 2026-12-21 |
+| P13x | DONE | P13w | Collapse improvement categories, separate manual review from missing comparison data, prioritize check results and restore form spacing. | T09, D26 addendum and 2026-12-21 log |
+| P13y | DONE | P13x | Plain-language check outcomes and green Fixed markers on corrected rows at both widths. | T09 browser assertions, 2026-12-21 log |
+| P13z | DONE | P13y | Group informational outcomes, number exported revisions, strengthen preview-only domain watermark. | T09 and P13z architecture note, 2026-12-21 log |
 | P13v | TODO | P13q | Mandatory before release. Detect a title page even without styles or a break, protect its contents, start the next content on a fresh page and show a manual formatting reminder. Verify missing, existing and ambiguous boundaries in DOCX, PDF and the browser. | F04, T02, T09, T12. Failure reproduced 2026-12-20. |
 | P13q | DONE | P13p | Separate section context from block roles, reconcile heading depth and apply grouped formatting with scoped exceptions. | D24, tests/consistency.test.ts, 2026-12-20 log |
 | P13p | DONE | P13o | Correct standalone section labels and remove redundant subsection page breaks with preservation checks. | D23, tests/consistency.test.ts, 2026-12-20 replay |
@@ -312,3 +316,31 @@ Append a short entry for every working session. Keep the latest actionable state
 - Updated docs/{PLAN,MVP,ACCEPTANCE}.md. Reviewed docs/FORMATIGO.md and apps/web/{main,Summary}.tsx. The current summary groups rules and the counter measures follow-up requests. Neither measures verified formatting differences.
 - Reviewed the diff and ran `git diff --check`. Planning only. Browser and comparison tests remain NOT RUN. Preserve the pending P13v title-page requirement.
 - Next implement the synthetic comparison cases in T09. Inherited settings and repeated edits can inflate totals if measured from planned operations.
+
+### 2026-12-21 — P13u verified changes on the results page
+
+- Committed the preceding P13u and P13v planning changes as 1aca806. Updated apps/web/{main,Summary}.tsx and summary.css, packages/core/src/contracts.ts, packages/docx/src/{compare,compareParagraph,compareTable,inspect,pagination,paragraph,section}.ts, packages/server/src/worker.ts, tests/{comparison.test,compareParagraph.test,compareTable.test,api.integration,browser.integration,fixtures/docx}.ts, README and docs/{PLAN,MVP,ARCHITECTURE}.md. See D25. Coordinated separate paragraph, table and workflow implementations and reviewed the combined diff.
+- `pnpm check` passed strict typing and 206 offline tests. `pnpm exec vitest run tests/comparison.test.ts` passed all four cases, including three paragraph edits counted once, a verified grid-to-minimal border change, inherited no-op, cell scopes, restoration and protected layout. `pnpm build:web` passed with existing directive warnings. `git diff --check` passed.
+- `node --test --test-concurrency=1 tests/api.integration.ts tests/preview.integration.ts tests/persistence.integration.ts tests/usage.integration.ts` passed 15 of 16. The T03 cleanup assertion observed the concurrent browser test's changing renderer directory. `node --test tests/preview.integration.ts` passed all five in isolation. Keep these suites sequential. `node --test tests/browser.integration.ts` passed in Chromium with desktop and 390px mobile layouts. Checked examples, sources, keyboard navigation, partial and legacy reports, current files after failure, reload and Undo. Inspected synthetic screenshots under ignored artifacts/browser.
+- No live AI, Safari, physical phone, Word or Zotero checks. Comparison covers supported properties only. Theme-dependent or ambiguous values remain unverified. Older results do not have comparison data. Next use synthetic live requests for P13m. P13v still needs title-page boundary detection and separation.
+
+### 2026-12-21 — P13w single-column results and gallery
+
+- Replaced the scrolling viewer, right-hand reports and APA reference UI in apps/web/{Preview,Summary,Upload,main}.tsx and {preview,summary,style}.css. Added per-operation comparison evidence in packages/core/src/contracts.ts and packages/docx/src/{compare,compareTable,inspect}.ts. Updated tests/{comparison.test,browser.integration}.ts, README and docs/{PLAN,MVP,ARCHITECTURE,ACCEPTANCE}.md. See D26.
+- Initial pnpm check found a missing empty check list in the no-operation path. Fixed and reran `pnpm check` successfully (strict typing and 206 tests). `pnpm build:web` passed with existing directive warnings. `pnpm test:browser` passed twice using real synthetic DOCX and PDF files. Inspected desktop and 390px screenshots. Second run included thumbnail expansion, pointer swipe, arrow navigation, sticky downloads and no nested results scrolling. Verified table formatting, Undo, PDF hash and absence of old panels. `git diff --check` passed.
+- Unchanged settings do not certify compliance. Legacy reports retain only available evidence. No new billing flow. No live AI, physical device, Safari, Word or Zotero checks in this UI pass. Release acceptance remains outstanding. Next exercise P13m with synthetic prose and heading requests, then P13v title-page boundary tests.
+
+### 2026-12-21 — P13x collapsed improvements and prioritized checks
+
+- Updated apps/web/{Summary.tsx,summary.css}, packages/core/src/contracts.ts, packages/docx/src/compare.ts, tests/{comparison.test,browser.integration}.ts, README and docs/{PLAN,MVP,ACCEPTANCE,ARCHITECTURE}.md. Replaced conflicting panel margins with layout gaps. Split missing baseline evidence from unreadable saved settings and linked one manual task to the latter. Legacy uncertain results remain neutral.
+- `pnpm typecheck`, `pnpm exec vitest run tests/comparison.test.ts` (four before adding a fifth case), `pnpm check` (207 tests), `pnpm build:web`, `pnpm test:browser` and `git diff --check` passed. Checked collapsed categories, desktop and 390px form gap, keyboard toggles, all five status groups and review focus. Inspected phone screenshots. No live AI, Word, Safari or physical-device checks for this UI pass. Next exercise synthetic P13m requests and mandatory P13v title-page boundaries.
+
+### 2026-12-21 — P13y clear formatting outcomes
+
+- Updated apps/web/{Summary.tsx,summary.css}, tests/browser.integration.ts, README and docs/{PLAN,MVP,ACCEPTANCE,ARCHITECTURE}.md. Added green Fixed indicators to improvement and checklist rows. Clarified unchanged values, missing original evidence and old reports without change data. No change to rule execution.
+- `pnpm typecheck`, `pnpm check` (207 offline tests), `pnpm build:web`, `pnpm test:browser` and `git diff --check` passed. Chromium verified checklist status order, marker placement and color at 390px, expanded differences and the desktop journey. No physical phone, Safari, Word or live AI run for this presentation change. Legacy uncertain records do not distinguish original and output uncertainty. Next exercise synthetic P13m requests and mandatory P13v title-page boundaries.
+
+### 2026-12-21 — P13z numbered downloads and preview watermark
+
+- Changed apps/web/{main,Summary,Preview}.tsx, packages/{persistence/src/index,server/src/api}.ts, tests/browser.integration.ts, README and docs/{PLAN,MVP,ACCEPTANCE,ARCHITECTURE}.md. Folded unknown original values into No change needed, kept uncertain output separate. Rank completed versions for both downloads. Strengthened the translucent preview-only domain overlay.
+- `pnpm typecheck`, `pnpm check` (207 offline), `pnpm build:web`, `pnpm test:browser` and `git diff --check` passed. Verified DOCX names through rev5 with Undo, failures and reload, PDF names at rev1 and rev3 and clean artifact hashes. Inspected artifacts/browser/watermark.png. `node --test --test-concurrency=1 tests/persistence.integration.ts tests/api.integration.ts` passed nine storage tests, API fetch failed with EPIPE. Isolated `pnpm test:api` passed. No live AI, Safari, physical phone, Word or Zotero checks. Next exercise synthetic P13m requests and mandatory P13v title-page boundaries.

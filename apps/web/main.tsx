@@ -1,9 +1,9 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
+import { lazy, Suspense, useMemo, useCallback, useEffect, useRef, useState } from "react"
 import { createRoot } from "react-dom/client"
-import { Download, LoaderCircle, Trash2, Undo2, ArrowUp } from "lucide-react"
+import { CircleCheck, Download, LoaderCircle, Trash2, Undo2, ArrowUp } from "lucide-react"
 import * as api from "./client.ts"
 import { Upload } from "./Upload.tsx"
-import { Summary } from "./Summary.tsx"
+import { Summary, Outcome, results } from "./Summary.tsx"
 import "./style.css"
 
 const Preview = lazy(async ()=>({default:(await import("./Preview.tsx")).Preview}))
@@ -23,6 +23,7 @@ function App() {
   const [uploadName,setUploadName] = useState("")
   const [notes,setNotes] = useState("")
   const {job,current,count,canUndo} = view
+  const result = useMemo(()=>current && results(current.report),[current])
   const token = session?.token ?? ""
   const failed = job?.state==="FAILED"
   const pending = !!job && !failed
@@ -31,6 +32,15 @@ function App() {
     const response = await api.artifact(token,current!.id,original?"original-preview":"preview")
     return response.arrayBuffer()
   },[token,current])
+
+  const resultTitle = useRef<HTMLHeadingElement>(null)
+  useEffect(()=>{
+    // A follow-up can be submitted far below the summary on a phone.
+    // Return to the updated result only when the selected revision changes.
+    if (!current?.id) return
+    window.scrollTo(0,0)
+    resultTitle.current?.focus({preventScroll:true})
+  },[current?.id])
 
   const generation = useRef(0)
   async function refresh(owner:string) {
@@ -121,8 +131,7 @@ function App() {
     const blob = await response.blob()
     const link = document.createElement("a")
     link.href = URL.createObjectURL(blob)
-    link.download = pdf ? (view.filename ?? "document.docx").replace(/\.docx$/i,"_formatMyWork.pdf")
-      : encoded ? decodeURIComponent(encoded) : "document_formatMyWork.docx"
+    link.download = encoded ? decodeURIComponent(encoded) : (pdf ? "document.pdf" : "document.docx")
     link.click()
     setTimeout(()=>URL.revokeObjectURL(link.href),30000)
   }
@@ -143,7 +152,7 @@ function App() {
       <span>{view.filename || uploadName}</span>
     </div>}
     <header inert={!!status} className="top"><div className="brand"><img src="/mark.svg" alt=""/>Format My Work</div>
-      {session && <><span className="mode">{session.provider==="openai"?"OpenAI":"Offline"}</span>
+      {session && <>{!current && <span className="mode">{session.provider==="openai"?"OpenAI":"Offline"}</span>}
         <button className="quiet" disabled={!!busy} onClick={clear}><Trash2 size={16}/>Delete session</button></>}
     </header>
     <main inert={!!status}>
@@ -159,48 +168,52 @@ function App() {
       </div>}
       {session && !job && !current && <Upload live={session.provider==="openai"} disabled={locked}
         start={(...files)=>void action("Checking manuscript",()=>start(...files))}/>}
-      {current && <>
-        <div className="result-bar">
-          <h1>{view.filename ?? "Document preview"}</h1>
-          <button className="quiet" disabled={!!busy} onClick={()=>action("Downloading",()=>download(true))}>
-            <Download size={17}/> Download PDF
-          </button>
+      {current && result && <div className="results">
+        <section className="result-name">
+          <span><CircleCheck size={16} aria-hidden/> {view.filename} {current.report.pages && " · "+current.report.pages+(current.report.pages===1?" page":" pages")}</span>
+          <h1 ref={resultTitle} tabIndex={-1}>Your document is ready</h1>
+          <Outcome result={result}/>
+        </section>
+        <aside className="panel downloads" aria-label="Download files">
+          <h2>Word + PDF</h2>
+          <p>Both files are watermark-free.</p>
           <button className="primary" disabled={!!busy} onClick={()=>action("Downloading",()=>download())}>
             <Download size={17}/> Download DOCX
           </button>
-        </div>
-        <div className="workspace">
-          <div className="viewer">
-            <Suspense fallback={<p>Loading viewer…</p>}><Preview load={load} key={current.id}/></Suspense>
-            <p>Both downloads are watermark-free. The PDF uses the preview layout. Fonts and page breaks may differ in Word. Check the PDF before submitting.</p>
+          <button className="quiet" disabled={!!busy} onClick={()=>action("Downloading",()=>download(true))}>
+            <Download size={17}/> Download PDF
+          </button>
+        </aside>
+        <Suspense fallback={<p>Loading preview…</p>}><Preview load={load} key={current.id}/></Suspense>
+        <Summary key={current.id} result={result}/>
+        <form className="panel changes" onSubmit={e=>{
+          e.preventDefault()
+          void action("Submitting changes",async ()=>{
+            await api.submit(token,{currentId:current.id,notes:notes.trim()})
+            setNotes("")
+          })
+        }}>
+          <div className="usage"><strong>Follow-up requests used: {count}/10</strong>
+            <button type="button" className="quiet" disabled={locked || !canUndo} onClick={()=>{
+              if (confirm("Undo the latest change? All changes from your last request will be lost. Your change count will stay the same."))
+                void action("Restoring document",()=>api.undo(token,current.id))
+            }}><Undo2 size={16}/>Undo</button>
           </div>
-          <aside>
-            <form className="panel changes" onSubmit={e=>{
-              e.preventDefault()
-              void action("Submitting changes",async ()=>{
-                await api.submit(token,{currentId:current.id,notes:notes.trim()})
-                setNotes("")
-              })
-            }}>
-              <div className="usage"><strong>Corrections applied: {count}/10</strong>
-                <button type="button" className="quiet" disabled={locked || !canUndo} onClick={()=>{
-                  if (confirm("Undo the latest change? All changes from your last request will be lost. Your change count will stay the same."))
-                    void action("Restoring document",()=>api.undo(token,current.id))
-                }}><Undo2 size={16}/>Undo</button>
-              </div>
-              <p>Files expire <time dateTime={view.expiresAt}>{new Date(view.expiresAt).toLocaleString(undefined,
-                {dateStyle:"medium",timeStyle:"short"})}</time> (local time).</p>
-              <p>{count >= 10 ? "All corrections used. You can still download your files or undo a correction."
-                : "Each successful follow-up request counts once. Undo keeps the count."}</p>
-              <label htmlFor="changes">Request changes</label>
-              <textarea id="changes" rows={3} disabled={locked || count>=10} maxLength={100000} value={notes}
-                onChange={e=>setNotes(e.target.value)} placeholder="Describe the formatting you want…"/>
-              <button className="primary" disabled={!notes.trim() || locked || count>=10}>Apply changes <ArrowUp size={17}/></button>
-            </form>
-            <div className="panel"><Summary key={current.id} report={current.report}/></div>
-          </aside>
-        </div>
-      </>}
+          <label htmlFor="changes">Request changes</label>
+          <textarea key={current.id} id="changes" rows={3} disabled={locked || count>=10} maxLength={100000} value={notes}
+            onChange={e=>{
+              const field = e.currentTarget
+              field.style.height = "auto"
+              field.style.height = field.scrollHeight+2+"px"
+              setNotes(field.value)
+            }} placeholder="Describe the formatting you want…"/>
+          <button className="primary" disabled={!notes.trim() || locked || count>=10}>Apply changes <ArrowUp size={17}/></button>
+          <p>Files expire <time dateTime={view.expiresAt}>{new Date(view.expiresAt).toLocaleString(undefined,
+            {dateStyle:"medium",timeStyle:"short"})}</time> (local time).</p>
+          <p>{count >= 10 ? "All follow-up requests used. You can still download your files or undo a correction."
+            : "Only successful requests count. Undo keeps the count."}</p>
+        </form>
+      </div>}
     </main>
   </>
 }

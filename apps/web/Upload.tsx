@@ -1,4 +1,4 @@
-import { profiles, profileFor } from "@academy/instructions/catalog"
+import { profiles } from "@academy/instructions/catalog"
 import { useState } from "react"
 import { ArrowRight, BookOpen, FileText, LockKeyhole, X } from "lucide-react"
 
@@ -54,8 +54,7 @@ export function Upload({live,disabled,start}:{
         <option value="">No standard selected</option>
         {profiles.map(p=><option key={p.id} value={p.id}>{p.option}</option>)}
       </select>
-      <p id="standard-help">Guidelines, instructions and later corrections override the standard.
-        {preset && " "+profileFor(preset)?.description}</p>
+      <p id="standard-help">Guidelines, instructions and later corrections override the standard.</p>
       <label htmlFor="instructions"><strong>Instructions</strong></label>
       <textarea id="instructions" rows={4} maxLength={100000} value={notes} onChange={e=>setNotes(e.target.value)}
         placeholder="For example, use 12 pt body text and minimal table borders."/>
