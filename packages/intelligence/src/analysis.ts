@@ -313,6 +313,7 @@ export class AnalysisSession {
           const source = sources.get(id)!
           if (feature === "captionParts" && !captionRoles.has(target)) reject()
           if ("remove" in proposal) {
+            if (feature === "headingLevel" && target !== "headings" && !/^heading[123]$/.test(target)) reject()
             result.removals.push({source,target,feature})
             continue
           }

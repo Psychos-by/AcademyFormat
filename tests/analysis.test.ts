@@ -349,6 +349,8 @@ test("T07 inferred guide defaults yield to explicit headings and can be removed 
 test.each([
   {removals:[{id:"wrong",feature:"bold",target:"headings"}]},
   {removals:[{id:"s1",feature:"tableText",target:"prose"}]},
+  {removals:[{id:"s1",feature:"headingLevel",target:"prose"}],
+    proposals:[{id:"s1",feature:"fontSizePt",target:"headings",value:14}]},
   {clearStandard:["wrong"]},
   {proposals:[{id:"s1",feature:"fontSizePt",value:-1,target:"headings",inferred:true}]},
   {proposals:[{id:"s1",feature:"bold",value:true,target:"bibliography",inferred:true}]},

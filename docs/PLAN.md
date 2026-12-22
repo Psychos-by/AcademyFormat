@@ -4,17 +4,14 @@ Read [agent instructions](../AGENTS.md), [scope](MVP.md), [contracts and decisio
 
 ## Current handoff
 
-Updated 2026-12-22 against `61638fb`. **P16 is active.** The next feature to implement is **P18**, automatic title-page separation.
+Updated 2026-12-22 against `122f155` plus working-tree changes. **P16 is complete.** Both synthetic live instruction sequences passed with gpt-6-luna. See the P16 log below and [reproduction instructions](../README.md#local-api-and-worker).
 
-Start with a synthetic DOCX containing headings and body text. With no preset selected, request “use APA7 formatting, justified text, headers 14pt”. Compare the live proposals with the saved DOCX, then continue the P16 sequence below. Record the model, revision and observed results without storing private text.
-
-The page setup fix is committed in `61638fb`. Restart any older API worker before testing. Previously skipped margins need a new request. The last run passed 216 offline tests, the API journey and five preview tests. [Formal release checks](#release-record) have not run yet.
+Next start **P17** with a synthetic manuscript spanning multiple structure chunks. Check heading depth, main chapters, post-heading prose and reuse on follow-up. P18 remains the next implementation feature. Formal release checks have not run.
 
 ## Open tasks
 
 | ID | Task | Status | Depends on | Remaining work |
 |---|---|---|---|---|
-| P16 | Verify live instruction parsing | ACTIVE | P13z | Verify the rules the live model produces for informal wording, style changes and removals. |
 | P17 | Verify live document classification | TODO | P13k | Verify which blocks receive rules and how the app handles incompatible roles. |
 | P18 | Separate the title page | TODO | P13q | Detect an unstyled title and start the next content on a fresh page. |
 | P19 | Generate a Word table of contents | TODO | P13i | Insert a missing, editable TOC only when requested. |
@@ -24,7 +21,6 @@ The page setup fix is committed in `61638fb`. Restart any older API worker befor
 
 ### Completion criteria
 
-- **P16 · Instructions (T06, T07, T09).** `c413f31` covers inferred defaults, overrides and withdrawal with mock and API tests. After the initial request above, try “use MLA instead of APA”, then restore original heading sizes. Check 14 pt headings, justified prose, removal of obsolete APA defaults, retention of explicit edits and the inferred-style notice. Repeat with a guide. Verify saved values and report any unsupported instructions. Live results are pending.
 - **P17 · Structure (T02, T07).** D20 and `tests/openai.test.ts` cover incompatible roles and invalid block IDs offline. The original live failure remains unexplained. Run a synthetic live retry with headings and multiple sections across chunks. Check prose, main chapters, heading levels and the first paragraph after a heading. Verify uncertain content stays untouched and follow-ups reuse the structure. Record any remaining coverage gaps.
 - **P18 · Title page (F04, T02, T09, T12).** Reproduce the 2026-12-20 failure with a short unstyled title followed by an introduction. Preserve title content and typography, allow page setup and display the reminder. Check missing, existing and ambiguous boundaries in DOCX, PDF and the browser. Avoid duplicate breaks. Required before release.
 - **P19 · Contents (T05, T12).** Use heading levels 1–3 for an explicit note or guide request. Preserve existing and manual contents, warn on ambiguity and prevent duplicates. Validate the field, verify PDF page numbers and refresh in Word.
@@ -92,6 +88,7 @@ Record outcomes per case as PASS, FAIL, BLOCKED or NOT RUN. Link the candidate r
 | P13o | DONE | P13n | Centralize configurable standards and prove independent formatting using a non-APA profile. | D22, tests/consistency.test.ts, 2026-12-20 log |
 | P13n | DONE | P13k | Normalize APA prose and native headings, infer simple headers and verify borders, scope post-heading corrections, validate manual indentation and report residual layout issues. Test synthetic DOCX and rendered output. | D21, tests/consistency.test.ts, 2026-12-20 replay |
 | R02 | DONE | P13k | Review generated Polish paper and actual APA 7 result for formatting and structural gaps. | [Audit](APA7-RESULT-AUDIT.md), 2026-12-18 log |
+| P16 | DONE | P13z | Verify informal notes, guide attribution, inferred style switches and withdrawals against live proposals and downloaded DOCX. | tests/instructions.live.test.ts, tests/analysis.test.ts, 2026-12-22 P16 log |
 
 ## Session log
 
@@ -374,3 +371,12 @@ Append a short entry for every working session. Keep the latest actionable state
 
 - Reconciled docs/PLAN.md with `c413f31`, `61638fb` and the test history. Updated current references in README.md and docs/{ACCEPTANCE,ARCHITECTURE,FORMATIGO}.md. Assigned P16–P22 once to the seven unfinished tasks. P16 remains active. P17 is queued with offline evidence retained. P21 still lacks the full manual. No feature or acceptance outcome changed.
 - `python3 /tmp/academy-plan-check.py` (temporary consistency check) and `git diff --check` passed. Verified 35 completed rows, seven unique replacements, one active task, dependency links and cycles, local document links, unchanged prior log and release record. Skipped application and live tests for documentation-only edits. Next run P16 on a synthetic DOCX and compare parsed settings with saved values.
+
+### 2026-12-22 — P16 live instruction verification
+
+- Tested `122f155` plus working-tree changes on macOS 27.2.1, Node 25.9.0, pnpm 10.33.1, Vitest 5.1.2, PostgreSQL 18.4 and LibreOffice 26.8.3.1. Used `openai-v10-gpt-6-luna`, APA 7 v5 (Times New Roman), synthetic inputs and isolated databases. Added tests/instructions.live.test.ts and documented opt-in execution in README.md. Updated docs/PLAN.md.
+- A review identified that a prose removal for headingLevel could publish alongside a valid size request. Reproduced with `pnpm exec vitest run tests/analysis.test.ts` (one failure), restricted this removal to heading scopes in packages/intelligence/src/analysis.ts and reran all 39 cases successfully. `pnpm check` passed typecheck and 217 offline tests, skipping the two opt-in cases. `pnpm test:api` passed the native HTTP journey outside the sandbox. `git diff --check` passed.
+- Sandbox shared memory restrictions prevented initdb. Outside the sandbox, exploratory `node --env-file=.env.local --test tests/instructions.live.ts` (before conversion to Vitest) passed both sequences with no instruction warnings. Final `ACADEMY_LIVE_P16=1 node --env-file=.env.local node_modules/vitest/vitest.mjs run tests/instructions.live.test.ts` passed both cases, 13 validated revisions in 96 s. Used Fastify injection, real worker and renderer, web summary calculation and downloaded word/document.xml.
+- With no selected preset, “use APA7 formatting, justified text, headers 14pt” produced APA 7, explicit headings/fontSizePt 14 and prose/alignment justify. Both headings saved as 28 half-points and both paragraphs as w:jc=both. “use MLA instead of APA” dropped APA defaults and metadata, kept both edits and triggered the inferred-style notice. A separate TXT guide requesting MLA with a note supplying the overrides produced guide-attributed defaults and the same explicit values.
+- Both paths restored 16 and 17 pt headings, retained justification, switched back to APA without inferred rules or notice, then restored 11 and 10 pt prose. Clearing the style preserved justification. Removing that last rule returned the exact original bytes. The protected 20 pt title retained its size and alignment. No requested edit was unsupported. Inferred settings can vary and require review.
+- No visual browser, font fidelity, desktop Word or Zotero checks in this instruction test. Full T06, T07 and T09 release outcomes remain NOT RUN. Next run P17 across a structure chunk boundary.

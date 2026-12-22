@@ -127,7 +127,15 @@ Default offline mode uses native Word style IDs (Heading1–3, Normal, Title, Ca
 ACADEMY_PROVIDER=openai pnpm dev:api
 ```
 
-Confirm the client shows **OpenAI** before uploading. Live calls may incur charges. See [the plan](docs/PLAN.md#open-tasks) for instruction checks (P16), structure checks (P17) and release verification (P22).
+Confirm the client shows **OpenAI** before uploading. Live calls may incur charges. See [the plan](docs/PLAN.md) for instruction checks (P16), structure checks (P17) and release verification (P22).
+
+To repeat P16, set `ACADEMY_PROVIDER=openai`, `OPENAI_MODEL` and `OPENAI_API_KEY` in an ignored local `.env.local` file or export them and omit `--env-file=.env.local`. With the native PostgreSQL tools and LibreOffice installed, run the following from the repository root.
+
+```sh
+ACADEMY_LIVE_P16=1 node --env-file=.env.local node_modules/vitest/vitest.mjs run tests/instructions.live.test.ts
+```
+
+This opt-in test sends synthetic inputs to OpenAI and incurs API charges. It runs two independent sessions in disposable databases, checks the summary and inspects downloaded DOCX files after each request. No running server is needed. Leave `ACADEMY_LIVE_P16` unset for ordinary offline tests.
 
 If OpenAI analysis fails, keep the session open. Check the [API billing balance](https://platform.openai.com/settings/organization/billing/overview) for exhausted credits or the applicable organization, project or key limit for spending errors. Wait for temporary rate limits to clear. See [OpenAI error codes](https://developers.openai.com/api/docs/guides/error-codes). After resolving the issue, use **Retry** on the same job. Each revision has three attempts total. Live retries can incur charges.
 
