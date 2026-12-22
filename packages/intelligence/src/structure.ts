@@ -1,3 +1,4 @@
+import { identifyTitle } from "./title.ts"
 import { proseRoles, type Assignment, type Block, type Role } from "@academy/core"
 import type { z } from "zod"
 import type { BlockDetail } from "./analysis.ts"
@@ -36,13 +37,15 @@ export function classify(blocks:z.infer<typeof Block>[], details:BlockDetail[], 
   corrections:Assigned[], reuse:boolean) {
   const proposed = new Map(model.map(a=>[a.id,a.role]))
   const fixed = new Map(corrections.map(a=>[a.id,a.role]))
+  const titlePage = identifyTitle(blocks,details,proposed,labels)
   const numberedChapters = new Set<string>()
   let current:Section|null = null
   const classification = blocks.map(({id,kind,protected:locked,standalonePageBreak},i):Classification=>{
     const d = details[i]!
     let role = fixed.get(id) ?? proposed.get(id)!
     const editable = !locked && kind==="paragraph" && !d.parentId && !d.fields && !d.images
-    const infer = editable && !fixed.has(id) && !reuse
+    const uncertain = titlePage.status==="review" && titlePage.opening?.id===id
+    const infer = editable && !uncertain && !fixed.has(id) && !reuse
     const text = (d.text ?? "").normalize("NFC").trim()
     const prefix = /^(\d{1,3}(?:\.\d{1,3}){0,2})\.?[ \t\u00a0]+(?=\p{L})/u.exec(text)
     const title = prefix ? text.slice(prefix[0].length) : text.replace(/^\d+\)[ \t]+/,"")
@@ -74,5 +77,5 @@ export function classify(blocks:z.infer<typeof Block>[], details:BlockDetail[], 
     if (role==="titlePage" || role==="abstract" || role==="contents") return {id,section:role,blockRole:role}
     return {id,section:kind==="section" || kind==="footnote" ? null : current,blockRole:role}
   })
-  return {classification,assignments:classification.map(assignment),numberedChapters}
+  return {titlePage,classification,assignments:classification.map(assignment),numberedChapters}
 }

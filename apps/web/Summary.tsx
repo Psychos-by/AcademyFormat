@@ -4,6 +4,7 @@ import "./summary.css"
 
 export type Report = {
   comparison?: FormattingComparison
+  titleStatus?: "none"|"review"|"detected"
   pages?: number
   error?: string
   stage?: string
@@ -50,13 +51,17 @@ function format(key: string, value: unknown): string {
   return Object.entries(value).map(([field, setting]) => label(field) + " " + format(field, setting)).join(", ")
 }
 
+function presetLabel(id:string) {
+  return id==="title-separation" ? "Title page" : id==="inferred" ? "AI-inferred style" : "Selected standard"
+}
+
 function describeSource(report:Report) {
   const guides = new Map(report.guides.map(g => [g.sourceId, g.filename]))
   return function source(s: Rule["source"]) {
     switch (s.kind) {
       case "guide": return (guides.get(s.sourceId) ?? "Guide") + (s.page ? " · page "+s.page : "")
       case "note": return "Your instructions · line " + s.line
-      case "preset": return s.sourceId==="inferred" ? "AI-inferred style" : "Selected standard"
+      case "preset": return presetLabel(s.sourceId)
       case "override": return "Your adjustment"
     }
   }
@@ -97,7 +102,8 @@ function reviewItems(report:Report) {
   const notices = new Set([
     ...(report.rules.some(r=>r.source.kind==="preset" && r.source.sourceId==="inferred")
       ? ["AI estimated this style’s formatting. Check the applied settings against your style guide."] : []),
-    ...(title.size ? ["Check the title page in Word against your institution’s formatting requirements."] : []),
+    ...(report.titleStatus==="review" ? ["Check the title page separation in Word. We couldn’t safely confirm where the next page should start."] : []),
+    ...((report.titleStatus ? report.titleStatus!=="none" : title.size) ? ["Check the title page in Word against your institution’s formatting requirements."] : []),
     ...(report.documentWarnings.some(w=>w.reason==="toc-refresh-required") ?
       ["Refresh the table of contents in Word to update page numbers."] : []),
     ...(report.sparsePages?.length ? ["Check page breaks on pages with little text · "+report.sparsePages.join(", ")] : []),
@@ -124,7 +130,7 @@ export function results(report:Report) {
   function add(rule:Rule,state:Status) {
     const s = rule.source
     const source = s.kind==="guide" ? "Guidelines · "+(guides.get(s.sourceId) ?? "Uploaded file")
-      : s.kind==="preset" ? (s.sourceId==="inferred" ? "AI-inferred style" : "Selected standard") : "Your instructions"
+      : s.kind==="preset" ? presetLabel(s.sourceId) : "Your instructions"
     const role = roles.get(rule.target) ?? (state==="inapplicable" ? rule.target : "document")
     const scope = role==="body" ? "Main text" : role==="unknown" ? "Document" : label(role)
     const description = scope+" · "+label(rule.feature)+" · "+format(rule.feature,rule.value)

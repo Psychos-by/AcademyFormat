@@ -103,6 +103,8 @@ Use `prepareRevision(manuscript, candidate, operations)` from `@academy/preview`
 
 ## Layout and typography
 
+Run `pnpm exec vitest run tests/title.test.ts tests/boundary.test.ts` for title detection, saved Word properties and preservation. With the browser integration prerequisites, `node --test --test-name-pattern=P18 tests/browser.integration.ts` checks the summary and downloaded page contents in Chromium. It saves matching synthetic DOCX and PDF files under `artifacts/browser/title/`. Open the DOCX files in Word in Print Layout to compare pagination with each matching PDF. The missing-break examples should start the next content on page two, including after correction and Undo. Existing boundaries should still give two pages. The single-title and ambiguous examples should stay on one page.
+
 Run `pnpm exec vitest run tests/layout.test.ts tests/paragraph.test.ts tests/section.test.ts` for the focused layout checks. The native `pnpm test:preview` suite also creates `artifacts/preview/layout-formatted.docx`, `layout-original.pdf` and `layout-formatted.pdf`. These synthetic examples use supplied block roles and run without a model key. See [layout evidence](docs/evidence/P06.md).
 
 Local development and testing use native Node.js, PostgreSQL and LibreOffice. Docker Compose is reserved for the VPS deployment track.

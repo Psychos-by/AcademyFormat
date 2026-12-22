@@ -1,7 +1,8 @@
+import { separateTitle } from "./title.ts"
 import { classify } from "./structure.ts"
 import { createHash } from "node:crypto"
 import {
-  CompoundPatch, proseRoles, captionRoles, sectionFeatures, Assignment, Block, Feature, Role, Rule, SourceLocation, StableId, plan,
+  CompoundPatch, proseRoles, captionRoles, safeTitleSetting, sectionFeatures, Assignment, Block, Feature, Role, Rule, SourceLocation, StableId, plan,
 } from "@academy/core"
 import { matchesScope, expandRoleRules, presetRules, resolveRules } from "@academy/instructions"
 import { Preset, ProfileId, profileAlias } from "@academy/instructions/catalog"
@@ -246,6 +247,7 @@ export class AnalysisSession {
     const input = parsed.success ? parsed.data : reject()
     const { blocks, details, documentId, preset, corrections, overrides } = input
     if (details.length !== blocks.length || new Set(blocks.map(b => b.id)).size !== blocks.length) reject()
+    input.prior = input.prior.filter(r=>r.source.kind!=="preset" || r.source.sourceId!=="title-separation")
     const previews = blocks.map(({id,kind},i) => {
       const detail = details[i]!
       if (detail.id !== id) reject()
@@ -343,7 +345,7 @@ export class AnalysisSession {
     this.#active()
     const {segments,patches,...extracted} = readingResult
     if (new Set(corrections.map(a=>a.id)).size!==corrections.length) reject()
-    const {classification,assignments,numberedChapters} = classify(blocks,details,model,corrections,!!input.previousRoles)
+    const {classification,assignments,numberedChapters,titlePage} = classify(blocks,details,model,corrections,!!input.previousRoles)
     validateRoles(input,assignments)
     // Refuse a pathological Cartesian expansion before allocating per-target copies.
     const counts = new Map<string,number>()
@@ -409,7 +411,13 @@ export class AnalysisSession {
       if (remove) removed.push(rule.ruleId)
       return !remove
     }
+    // Older active revisions can have ordinary prose or data-table rules
+    // targeting what we now recognize as the cover. Rebuild from the original.
+    const coverSections = new Set(blocks.filter(b=>assigned.get(b.id)==="titlePage").map(b=>b.sectionId))
     const retained = input.prior.filter(r=>{
+      if (titlePage.status!=="none" && (assigned.get(r.target)==="titlePage" || assigned.get(r.target)==="layoutTable" ||
+          titlePage.status==="review" && titlePage.opening?.id===r.target ||
+          coverSections.has(r.target) && !safeTitleSetting(r))) return false
       if (!replaceStandard || r.source.kind!=="preset") return keep(r)
       if (clear) removed.push(r.ruleId)
       return false
@@ -459,8 +467,8 @@ export class AnalysisSession {
     const changedTables = new Set(resolution.rules.filter(r=>r.feature==="tableText" && r.source.kind!=="preset")
       .map(r=>r.target))
     const tableDefaults = base.filter(r=>r.feature==="tableText" && changedTables.has(r.target))
-    const rules = mergeChanges([...tableDefaults,...retained],resolution.rules)
-    return { documentId, structureKey, requirementsKey, model, corrections, assignments, classification,
+    const rules = separateTitle(titlePage,mergeChanges([...tableDefaults,...retained],resolution.rules))
+    return { titleStatus:titlePage.status, documentId, structureKey, requirementsKey, model, corrections, assignments, classification,
       ...extracted, ...resolution, replaceStandard, removed, applied:resolution.rules.length+removed.length, rules, decisions, conflicts:[], pending:[],
       skipped: [...defaults.skipped,...scoped.skipped],
       standard:defaults.review, unmatched:[...scoped.unmatched,...(infer ? defaults.unmatched : [])], unsupported: defaults.unsupported }

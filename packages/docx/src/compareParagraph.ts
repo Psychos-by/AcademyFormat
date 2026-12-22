@@ -141,7 +141,7 @@ export function paragraphReader(styles:Document | undefined) {
     return mixed(values)
   }
 
-  return function read(p:Element,rule:Rule):string | undefined {
+  return function read(p:Element,rule:Pick<Rule,"feature">):string | undefined {
     if (p.namespaceURI!==W || p.localName!=="p") return
     const direct = child(p,"pPr")
     const styles = chain("paragraph",attr(child(direct,"pStyle")))

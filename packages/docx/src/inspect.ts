@@ -1,3 +1,4 @@
+import { boundaryReader } from "./boundary.ts"
 import { createHash } from "node:crypto"
 import { Block, Operation, safeTitleSetting, type Rule } from "@academy/core"
 import { zipSync } from "fflate"
@@ -121,6 +122,7 @@ function inventory(pkg: Awaited<ReturnType<typeof readPackage>>) {
   const children = Array.from(body.childNodes).filter((child): child is Element => child.nodeType === 1)
   // Page breaks delimit title text protection. Only real section boundaries
   // delimit page geometry. Keep the title flag for numbering checks.
+  const pageStart = boundaryReader(pkg.docs.get("word/styles.xml"))
   let start = 0
   let sectionStart = 0
   let sharedTitle = false
@@ -142,9 +144,18 @@ function inventory(pkg: Awaited<ReturnType<typeof readPackage>>) {
     if (!sectionEnd && i !== children.length-1 &&
         !descendants(current,"br").some(br => br.getAttributeNS(W,"type") === "page")) continue
     const segment = children.slice(start,i+1)
-    const locked = segment.some(el => descendants(el,"pStyle").some(s => s.getAttributeNS(W,"val") === "Title"))
+    // A native Title without a physical end must not lock the entire manuscript.
+    // The title paragraph itself is always protected in visit().
+    const bounded = start>0 || current.localName==="p" && (sectionEnd ||
+      descendants(current,"br").some(br=>br.getAttributeNS(W,"type")==="page"))
+    const locked = bounded && segment.some(el => descendants(el,"pStyle").some(s => s.getAttributeNS(W,"val") === "Title"))
     sharedTitle ||= locked
-    for (const el of segment) visit(el,main,locked)
+    for (const [offset,el] of segment.entries()) {
+      const index = blocks.length
+      visit(el,main,locked)
+      if (start+offset<32 && el.namespaceURI===W && el.localName==="p")
+        blocks[index]!.pageStart = pageStart(el)
+    }
     if (sectionEnd) {
       const section = blocks.slice(sectionStart).filter(b => b.kind === "section")
       if (section.length !== 1) throw Error("Ambiguous section boundary")

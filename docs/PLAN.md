@@ -4,15 +4,15 @@ Read [agent instructions](../AGENTS.md), [scope](MVP.md), [contracts and decisio
 
 ## Current handoff
 
-Updated 2026-12-22 against `dd716e5` plus the offline regression below. **P17 is complete.** The synthetic live test passed across two structure requests and reused the assignments on follow-up. Mocked incompatible roles now have saved DOCX coverage. The original live failure remains unexplained. See the P17 log below and [reproduction instructions](../README.md#local-api-and-worker).
+Updated 2026-12-22 against `ddc01ad` plus the P18 changes below. **P18 is implemented and awaiting desktop Word verification.** The short unstyled title and introduction shared a page before the change. The Chromium downloads now have the expected DOCX properties and PDF page contents across nine cases, including correction and Undo. See D27 and the [local checks](../README.md#local-pdf-previews-on-macos).
 
-Next start **P18** by reproducing the unstyled title and introduction on a shared page. Formal release checks have not run.
+Next compare the eleven synthetic DOCX/PDF pairs in `artifacts/browser/title/` in desktop Word and record the Word version, fonts and pagination. Word is unavailable on this Mac. P19 is the next independent implementation task. Formal release checks have not run.
 
 ## Open tasks
 
 | ID | Task | Status | Depends on | Remaining work |
 |---|---|---|---|---|
-| P18 | Separate the title page | TODO | P13q | Detect an unstyled title and start the next content on a fresh page. |
+| P18 | Separate the title page | BLOCKED | P13q | DOCX, PDF and browser checks passed. Desktop Microsoft Word is unavailable for the required T12 pagination check. |
 | P19 | Generate a Word table of contents | TODO | P13i | Insert a missing, editable TOC only when requested. |
 | P20 | Prepare VPS deployment | TODO | P13h | Verify Docker Compose and Linux rendering from a clean setup. |
 | P21 | Audit APA coverage | BLOCKED | P13k | The full APA Publication Manual is unavailable. |
@@ -393,3 +393,11 @@ Append a short entry for every working session. Keep the latest actionable state
 
 - Reviewed the original criteria and live evidence in `dd716e5`. Extended tests/openai.test.ts and updated docs/PLAN.md. Reversed the mocked assignment order within each chunk of fixture B and assigned incompatible roles to a paragraph and a table. Both remained unknown, received no rules and retained their exact XML. A separate data table changed its inside vertical borders from single to nil.
 - `pnpm exec vitest run tests/openai.test.ts` passed 31 tests. After strengthening the XML assertions, `pnpm check` passed type checking and 219 offline tests. Reviewed the diff and ran `git diff --check`. Skipped the three paid opt-in tests because the existing live run covers the unchanged application and the new case requires deliberately invalid role choices. No renderer, browser or desktop checks for this test-only change. The historical live failure remains unexplained. Next reproduce the P18 shared title and introduction page.
+
+### 2026-12-22 — P18 title separation
+
+- Reproduced the shared page with tests/fixtures/title.ts before implementation. Native `node --input-type=module -e 'import {titleFixture} from "./tests/fixtures/title.ts"; import {openManuscript} from "@academy/docx"; import {prepareRevision} from "@academy/preview"; const input=titleFixture();const ms=await openManuscript(input);const result=await prepareRevision(ms,input); console.log(result.pages,ms.details.map(d=>d.text))'` reported one page including Wstęp and the prose.
+- Native `node --test --test-name-pattern=P18 tests/browser.integration.ts` also reproduced the one-page download with a 12 pt request. Implemented D27 in packages/core/src/contracts.ts, packages/docx/src/{boundary,compareParagraph,inspect}.ts, packages/intelligence/src/{title,structure,analysis}.ts and apps/web/Summary.tsx. Added tests/{boundary,title}.test.ts, tests/fixtures/title.ts and tests/browser.integration.ts coverage. Updated README.md, docs/ARCHITECTURE.md and this tracker.
+- `pnpm check` passed type checking and 234 offline tests. Focused runs caught an overly strict run-size count, PDF whitespace normalization and an unsafe punctuation-only opening. Corrected the assertions and made ambiguous openings require review. Verified title typography, logo, table, header, numbering, margins, inherited pagination, ordinary opening text, single native title and stale prior settings. `pnpm build:web` passed with existing directive warnings.
+- Native `pnpm test:api` passed the worker journey and `pnpm test:browser` passed both Chromium journeys. Checked introduction, ordinary prose, abstract, contents, manual break, page-break-before, next-page section, protected field and lone title. Compared the exact normalized text per PDF page, saved DOCX properties and visible notices. Rechecked the introduction after a correction and Undo. These full runs preceded the last offline guard for older jobs.
+- Final native `pnpm test:preview` passed five checks including table modes and title layout. `node --test --test-name-pattern=P18 tests/browser.integration.ts` passed again and saved eleven synthetic download pairs outside Git. Reviewed the changes and ran `git diff --check` and `git diff --cached --check`. Skipped the three paid opt-in tests because detection and pagination run locally with unchanged provider contracts. Unusual layouts can evade detection. Desktop Word is absent from Applications and `mdfind 'kMDItemCFBundleIdentifier == "com.microsoft.Word"'` found no installation. P18 remains BLOCKED pending comparison in Word as specified in the handoff. No formal release cases promoted.

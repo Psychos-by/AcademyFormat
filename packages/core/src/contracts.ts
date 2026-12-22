@@ -10,6 +10,7 @@ export const Block = z.strictObject({
   tableId: StableId.optional(),
   sectionId: StableId.optional(),
   landscape: z.boolean().optional(),
+  pageStart: z.enum(["missing","manual","before","unsafe"]).optional(),
   standalonePageBreak: z.literal(true).optional(),
   confirmedHeader: z.boolean().optional(),
 }).refine(b => b.confirmedHeader === undefined || b.kind === "table")

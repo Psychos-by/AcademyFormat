@@ -2,11 +2,12 @@ import { AnalysisFailure } from "@academy/intelligence"
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
-import { readFile } from "node:fs/promises"
+import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { chromium } from "playwright"
 import { createServer } from "vite"
 import { inspect } from "./comparison.ts"
 import { fixture } from "./fixtures/docx.ts"
+import { titleFixture } from "./fixtures/title.ts"
 import { brokenPdf, guidePdf, polishGuide, rtfGuide, rulesTable } from "./fixtures/guides.ts"
 import { localServer } from "./fixtures/local.ts"
 import { scriptedProvider } from "./fixtures/provider.ts"
@@ -396,5 +397,96 @@ test("T09 browser journey with real previews, changes, Undo and current-only dow
     assert.deepEqual(errors,[])
   } finally {
     await browser.close()
+  }
+})
+
+test("P18 title-page boundaries in Chromium, DOCX and the rendered PDF",async t=>{
+  const api = await localServer(scriptedProvider())
+  t.after(()=>api.close())
+  const web = await createServer({root:"apps/web",
+    server:{host:"127.0.0.1",port:0,hmr:false,proxy:{"/api/":api.base}}})
+  t.after(()=>web.close())
+  await web.listen()
+  const browser = await chromium.launch()
+  t.after(()=>browser.close())
+  const page = await browser.newPage()
+  const button = (name:string)=>page.getByRole("button",{name,exact:true})
+  const count = (n:number)=>page.getByText("Follow-up requests used: "+n+"/10",{exact:true}).waitFor({timeout:60_000})
+  async function download(format:string) {
+    const [file] = await Promise.all([page.waitForEvent("download"),button("Download "+format).click()])
+    return readFile(await file.path())
+  }
+  const {getDocument} = await import("pdfjs-dist/legacy/build/pdf.mjs")
+  const dir = "artifacts/browser/title"
+  await mkdir(dir,{recursive:true})
+  async function pages(bytes:Uint8Array) {
+    const task = getDocument({data:Uint8Array.from(bytes),verbosity:0})
+    try {
+      const pdf = await task.promise
+      const result:string[] = []
+      for (let n=1;n<=pdf.numPages;n++) {
+        const content = await (await pdf.getPage(n)).getTextContent()
+        result.push(content.items.map(item=>"str" in item ? item.str : "").join("").replace(/\s/g,""))
+      }
+      return result
+    } finally { await task.destroy() }
+  }
+  for (const [boundary,opening] of [
+    ["missing","Wstęp"],["missing",""],["missing","Streszczenie"],["missing","Spis treści"],
+    ["manual","Wstęp"],["before","Wstęp"],
+    ["section","Wstęp"],["ambiguous","Wstęp"],["single",""],
+  ] as const) {
+    await page.goto(web.resolvedUrls!.local[0]!)
+    const input = titleFixture(boundary,opening)
+    await page.getByLabel("Manuscript").setInputFiles({
+      name:"Title.docx",mimeType:"application/octet-stream",buffer:Buffer.from(input),
+    })
+    const standard = opening==="Streszczenie" || opening==="Spis treści"
+    if (standard) await page.getByLabel("Formatting standard").selectOption("apa7-pl")
+    else await page.getByLabel("Instructions",{exact:true}).fill("12 pt body")
+    await button("Format document").click()
+    await count(0)
+    async function verify(size:number,revision="initial") {
+      const single = boundary==="single"
+      const unsafe = boundary==="ambiguous"
+      const separated = !single && !unsafe
+      const title = single ? "Analizadanych" : "AkademiaBadawczaJanPrzykładowyPracamagisterskaAnalizadanychWarszawa2026"
+      const body = opening.replace(/\s/g,"")+"Zażółćgęśląjaźń."
+      const pdf = await download("PDF")
+      const docx = await download("DOCX")
+      const path = [dir+"/"+boundary,opening || "prose",revision].join("-")
+      await writeFile(path+".pdf",pdf)
+      await writeFile(path+".docx",docx)
+      assert.deepEqual(await pages(pdf),separated ? [title,body] : [title+body],boundary)
+      const {doc} = inspect(docx)
+      const paragraphs = Array.from(doc.getElementsByTagName("w:p"))
+      const prose = paragraphs.at(-1)!
+      if (opening!=="Spis treści") assert.equal(prose.getElementsByTagName("w:sz")[0]?.getAttribute("w:val"),String(size*2))
+      const first = opening ? paragraphs.at(-2)! : prose
+      if (standard) assert.equal(first.getElementsByTagName("w:pStyle")[0]?.getAttribute("w:val"),"Heading1")
+      const before = Number(boundary==="missing" || boundary==="before")
+      assert.equal(doc.getElementsByTagName("w:pageBreakBefore").length,before)
+      assert.equal(first.getElementsByTagName("w:pageBreakBefore").length,before)
+      assert.equal(doc.getElementsByTagName("w:br").length,Number(boundary==="manual"))
+      assert.equal(doc.getElementsByTagName("w:sectPr").length,boundary==="section" ? 2 : 1)
+      const reminder = page.getByText(/Check the title page in Word against your institution/)
+      assert.equal(await reminder.count(),Number(!single))
+      if (!single) assert.ok(await reminder.isVisible())
+      assert.equal(await page.getByText(/Check the title page separation in Word/).count(),Number(unsafe))
+    }
+    await verify(12)
+    if (boundary==="missing" && opening==="Wstęp") {
+      await page.getByLabel("Request changes").fill("14 pt body")
+      await button("Apply changes").click()
+      await count(1)
+      await verify(14,"adjusted")
+      page.once("dialog",dialog=>dialog.accept())
+      await Promise.all([page.waitForResponse(r=>r.url().endsWith("/undo")),button("Undo").click()])
+      await page.locator("button:disabled").filter({hasText:"Undo"}).waitFor()
+      await verify(12,"undo")
+    }
+    page.once("dialog",dialog=>dialog.accept())
+    await button("Delete session").click()
+    await button("Format document").waitFor()
   }
 })
