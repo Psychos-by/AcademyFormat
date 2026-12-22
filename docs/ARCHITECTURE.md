@@ -266,3 +266,9 @@ Keep verified differences available within individually collapsed categories. Pr
 ### P13z — Numbered downloads
 
 Read the original filename, validated artifact and successful revision ordinal together. The session serializes jobs, so rank READY versions within the session by creation time and ID. This works for existing revisions without a migration. Undo returns to an earlier ordinal while a later edit gets a fresh number. Failed requests, retries before publication and downloads consume no numbers. The API supplies the same stem for both formats. Only the browser paints the translucent FormatMyWork.com text over completed PDF canvases.
+
+### P13aa — Inferred styles and rule withdrawal
+
+OpenAI v10 receives a bounded inventory of active rule origins, roles and features with each requirements chunk. Use model knowledge for requested styles outside the catalog. No external lookup or citation rewriting. Validate every inferred proposal against the normal target and value contracts and keep its source in the report. Give expanded defaults a reserved inferred preset origin so a subsequent switch drops them and the UI can flag them for review. Treating these as explicit edits would leave stale defaults after a switch. A new base keeps explicit settings. Reject mixed style actions or an inferred style with no applicable targets.
+
+A removal names a source block, scope and feature. Match it locally against the current assignments and active rules, including defaults, before applying additions. Removing a compound feature withdraws the whole setting. Clear-standard drops preset defaults only. Rebuild from the immutable original, including when no rules remain. Count actual withdrawals as applied so removal-only revisions can publish. Undo selects the previous revision.

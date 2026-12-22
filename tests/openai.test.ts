@@ -63,16 +63,16 @@ test("Responses request separates instructions from data, disables storage and u
 test("table text omits nulls, preserves zero and supports line spacing", async () => {
   const header = { alignment: null, fontSizePt: null, fontFamily: null, spaceBeforePt: 0,
     spaceAfterPt: null, lineSpacing: { mode: "multiple", value: 1.5 } }
-  const proposal = { id: "g1", target: "dataTable", feature: "tableText",
+  const proposal = { inferred:false, id: "g1", target: "dataTable", feature: "tableText",
     value: { all: null, header, body: null, firstColumn: null } }
-  const text = JSON.stringify({ presets:[], proposals: [proposal], warnings: [] })
+  const text = JSON.stringify({ clearStandard:[], removals:[], presets:[], proposals: [proposal], warnings: [] })
   const mock = vi.fn<typeof fetch>().mockResolvedValue(Response.json({
     ...success, output: [{ ...message, content: [{ type: "output_text", text }] }],
   }))
   vi.stubGlobal("fetch", mock)
   const result = await provider.analyze({ task: "requirements", before: "", after: "",
     preset: "custom", blocks: [{ id: "g1", text: "Header spacing" }] })
-  expect(result).toEqual({ presets:[], proposals: [{ ...proposal, value: {
+  expect(result).toEqual({ clearStandard:[], removals:[], presets:[], proposals: [{ ...proposal, value: {
     header: { spaceBeforePt: 0, lineSpacing: header.lineSpacing },
   } }], warnings: [] })
   const { text: { format } } = JSON.parse(String(mock.mock.calls[0]![1]!.body))
@@ -163,9 +163,9 @@ test.each([
 
 test("T07 general prose, main chapters and heading groups have distinct request targets",async()=>{
   const proposals = ["prose","mainText","headings"].map((target,i)=>({
-    id:"s"+i,target,feature:"alignment",value:"justify",
+    id:"s"+i,inferred:false,target,feature:"alignment",value:"justify",
   }))
-  const text = JSON.stringify({proposals,presets:[],warnings:[]})
+  const text = JSON.stringify({proposals,removals:[],clearStandard:[],presets:[],warnings:[]})
   const mock = vi.fn<typeof fetch>().mockResolvedValue(Response.json({
     ...success,output:[{...message,content:[{type:"output_text",text}]}],
   }))
@@ -178,4 +178,20 @@ test("T07 general prose, main chapters and heading groups have distinct request 
     p.properties.feature.enum.includes("alignment")).properties.target.enum
   expect(targets).toEqual(expect.arrayContaining(["prose","mainText","headings","introduction","conclusions"]))
   expect(targets).not.toContain("body")
+})
+
+test("T07 style inference and scoped removals survive strict decoding",async()=>{
+  const text = JSON.stringify({presets:[],clearStandard:[],warnings:[],
+    proposals:[{id:"s1",target:"prose",feature:"alignment",value:"left",inferred:true}],
+    removals:[{id:"s1",target:"mainText",feature:"fontSizePt"}]})
+  const mock = vi.fn<typeof fetch>().mockResolvedValue(Response.json({
+    ...success,output:[{...message,content:[{type:"output_text",text}]}],
+  }))
+  vi.stubGlobal("fetch",mock)
+  const result = await provider.analyze({task:"requirements",preset:"custom",before:"",after:"",
+    blocks:[{id:"s1",text:"Use MLA and restore original main chapter font sizes"}]})
+  expect(result).toMatchObject({proposals:[{inferred:true}],removals:[{target:"body",feature:"fontSizePt"}]})
+  const {instructions} = JSON.parse(String(mock.mock.calls[0]![1]!.body))
+  expect(instructions).toContain("14pt headers")
+  expect(instructions).toContain("MLA")
 })

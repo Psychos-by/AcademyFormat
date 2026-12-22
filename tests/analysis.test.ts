@@ -320,3 +320,37 @@ test("T07 scoped instructions never expand to unrelated prose or change explicit
   expect(result.rules).toMatchObject([{target:"p1",value:"justify"}])
   expect(result.classification[5]).toMatchObject({section:"conclusions",blockRole:"quote"})
 })
+
+test("T07 inferred guide defaults yield to explicit headings and can be removed or replaced",async()=>{
+  const doc = {...input,previousRoles:[{id:"a",role:"heading1"}]}
+  const session = new AnalysisSession(new FakeProvider(req=>{
+    if (req.task!=="requirements") throw Error()
+    if (req.blocks.length===2) return {warnings:[],proposals:[
+      {id:"s1",target:"headings",feature:"fontSizePt",value:12,inferred:true},
+      {id:"s1",target:"headings",feature:"bold",value:true,inferred:true},
+      {id:"s2",target:"headings",feature:"fontSizePt",value:14},
+    ]}
+    expect(req.active).toEqual(["explicit/heading1/fontSizePt","inferred/heading1/bold"])
+    return {warnings:[],proposals:[],removals:[{id:"s1",target:"headings",feature:"fontSizePt"}]}
+  }))
+  const first = await session.analyze({...doc,requirements:[{...guide,text:"Use MLA"},{...note,text:"14pt headers"}]})
+  expect(first.inferred[0]?.source).toEqual(guide.source)
+  expect(first.rules.find(r=>r.feature==="fontSizePt")).toMatchObject({value:14,source:note.source})
+  const restored = await session.analyze({...doc,prior:first.rules,requirements:[{...note,text:"Restore original heading size"}]})
+  expect(restored.applied).toBe(1)
+  expect(restored.rules).toMatchObject([{feature:"bold",source:{sourceId:"inferred"}}])
+  const apa = await session.analyze({...doc,prior:first.rules,requirements:[{...note,text:"apa7"}]})
+  expect(apa.rules.some(r=>r.source.sourceId==="inferred")).toBe(false)
+  expect(apa.rules.find(r=>r.feature==="fontSizePt")?.value).toBe(14)
+})
+
+test.each([
+  {removals:[{id:"wrong",feature:"bold",target:"headings"}]},
+  {removals:[{id:"s1",feature:"tableText",target:"prose"}]},
+  {clearStandard:["wrong"]},
+  {proposals:[{id:"s1",feature:"fontSizePt",value:-1,target:"headings",inferred:true}]},
+  {proposals:[{id:"s1",feature:"bold",value:true,target:"bibliography",inferred:true}]},
+])("T07 invalid or inapplicable style operations cannot replace a revision %#",async response=>{
+  const session = new AnalysisSession(new FakeProvider(()=>({warnings:[],proposals:[],...response})))
+  await expect(session.analyze({...input,previousRoles:[{id:"a",role:"heading1"}]})).rejects.toThrow()
+})

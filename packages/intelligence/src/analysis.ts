@@ -3,7 +3,7 @@ import { createHash } from "node:crypto"
 import {
   CompoundPatch, proseRoles, captionRoles, sectionFeatures, Assignment, Block, Feature, Role, Rule, SourceLocation, StableId, plan,
 } from "@academy/core"
-import { expandRoleRules, presetRules, resolveRules } from "@academy/instructions"
+import { matchesScope, expandRoleRules, presetRules, resolveRules } from "@academy/instructions"
 import { Preset, ProfileId, profileAlias } from "@academy/instructions/catalog"
 import { z } from "zod"
 
@@ -21,7 +21,7 @@ type Preview = Omit<z.infer<typeof Detail>, "text"> & Segment & { kind: string }
 export type AnalysisRequest = Context & (
   | { task: "resolve", blocks: (Segment & { rule: Rule })[] }
   | { task: "structure", blocks: Preview[] }
-  | { task: "requirements", blocks: Segment[], preset: z.infer<typeof Preset> }
+  | { task: "requirements", blocks: Segment[], active?:string[], preset: z.infer<typeof Preset> }
 )
 export type TokenUsage = {input:number,cached:number,output:number,writes?:number}
 export interface Meter {
@@ -63,9 +63,13 @@ export interface AnalysisProvider {
 
 export const StructureResponse = z.strictObject({ assignments: z.array(Assignment).max(64) })
 export const Decision = z.strictObject({ruleId:StableId.nullable(),reason:z.string().trim().min(1).max(256)})
+const Scope = z.enum([...Role.options,"prose","headings","afterHeading"])
+const Removal = z.strictObject({id:StableId,target:Scope,feature:Feature})
 export const RequirementsResponse = z.strictObject({
   presets:z.array(z.strictObject({id:StableId,name:ProfileId})).max(64).default([]),
-  proposals: z.array(z.strictObject({ id: StableId, target: z.enum([...Role.options,"prose","headings","afterHeading"]), feature: Feature, value: z.unknown() })).max(256),
+  removals:Removal.array().max(256).default([]),
+  clearStandard:StableId.array().max(64).default([]),
+  proposals: z.array(Removal.extend({value:z.unknown(),inferred:z.boolean().default(false)})).max(256),
   warnings: z.array(z.strictObject({ id: StableId, reason: z.string().trim().min(1).max(256) })).max(128),
 })
 
@@ -88,7 +92,11 @@ const Input = z.object({
 type Parsed = z.infer<typeof Input>
 type Roles = z.infer<typeof Assignment>[]
 type Patch = z.infer<typeof CompoundPatch> & {target:string,source:Rule["source"],ruleId:string}
-type Reading = { segments:Map<string,string>, patches:Patch[], presets:{name:z.infer<typeof ProfileId>,source:z.infer<typeof SourceLocation>}[], templates: Rule[], warnings: { source: z.infer<typeof SourceLocation>, reason: string }[] }
+type Reading = {
+  removals: (Omit<z.infer<typeof Removal>,"id"> & {source:Rule["source"]})[]
+  clearStandard:Rule["source"][]
+  inferred:Rule[]
+  segments:Map<string,string>, patches:Patch[], presets:{name:z.infer<typeof ProfileId>,source:z.infer<typeof SourceLocation>}[], templates: Rule[], warnings: { source: z.infer<typeof SourceLocation>, reason: string }[] }
 const hash = (data: unknown) => createHash("sha256").update(JSON.stringify(data)).digest("hex")
 const reject = (): never => { throw Error("Invalid analysis") }
 
@@ -250,7 +258,14 @@ export class AnalysisSession {
     const version = ["analysis-v4", this.#provider.version]
     // Header confirmations and protection choices are local, never provider inputs.
     const structureKey = hash([version, documentId, previews,input.previousRoles])
-    const requirementsKey = hash([version, preset, input.requirements])
+    // Bound context and omit manuscript text, block IDs and source locations.
+    const rolesById = new Map(input.previousRoles?.map(a=>[a.id,a.role]))
+    const active = [...new Set(input.prior.map(r=>{
+      const role = rolesById.get(r.target)
+      const origin = r.source.kind==="preset" ? r.source.sourceId : "explicit"
+      return [origin,role==="body" ? "mainText" : role ?? "document",r.feature].join("/")
+    }))].sort().slice(0,256)
+    const requirementsKey = hash([version, preset, input.requirements, active])
 
     const roles = this.#memo(this.#roles, structureKey, async () => {
       if (input.previousRoles) {
@@ -268,10 +283,10 @@ export class AnalysisSession {
       return assignments
     })
     const reading = this.#memo(this.#readings, requirementsKey, async () => {
-      const result: Reading = { segments:new Map(),patches:[],presets:[], templates: [...local], warnings: [] }
+      const result: Reading = { segments:new Map(),removals:[],clearStandard:[],inferred:[],patches:[],presets:[], templates: [...local], warnings: [] }
       if (shorthand) result.presets.push(shorthand)
       for (const group of groups) {
-        const response = RequirementsResponse.parse(await this.#ask({task:"requirements", preset, ...group}))
+        const response = RequirementsResponse.parse(await this.#ask({task:"requirements", preset, active, ...group}))
         const ids = new Set(group.blocks.map(b => b.id))
         const visited = new Set<string>()
         const seen = new Set<string>()
@@ -280,7 +295,13 @@ export class AnalysisSession {
           visited.add(id)
           result.presets.push({name,source:sources.get(id)!})
         }
-        for (const {id, target, feature, value} of response.proposals) {
+        for (const id of response.clearStandard) {
+          if (!ids.has(id) || visited.has(id)) reject()
+          visited.add(id)
+          result.clearStandard.push(sources.get(id)!)
+        }
+        for (const proposal of [...response.removals.map(r=>({...r,remove:true})),...response.proposals]) {
+          const {id,target,feature} = proposal
           if (target==="afterHeading" && feature!=="firstLineMm") reject()
           const tableProperty = ["tableBorders","tableText","repeatHeader","clearHeaderShading"].includes(feature)
           if (tableProperty !== (target === "dataTable") || sectionFeatures.has(feature) !== (target === "section") ||
@@ -291,11 +312,17 @@ export class AnalysisSession {
           visited.add(id)
           const source = sources.get(id)!
           if (feature === "captionParts" && !captionRoles.has(target)) reject()
+          if ("remove" in proposal) {
+            result.removals.push({source,target,feature})
+            continue
+          }
+          const {value,inferred} = proposal
           if (feature === "headingLevel" && target !== "heading" + value) reject()
           const ruleId = hash([requirementsKey,key])
           result.segments.set(ruleId,id)
           const rule = Rule.safeParse({ruleId,source,target,feature,value})
-          if (rule.success) result.templates.push(rule.data)
+          if (inferred) result.inferred.push(rule.success ? rule.data : reject())
+          else if (rule.success) result.templates.push(rule.data)
           else {
             const patch = CompoundPatch.parse({feature,value})
             result.patches.push({ruleId,source,target,...patch})
@@ -320,7 +347,7 @@ export class AnalysisSession {
     // Refuse a pathological Cartesian expansion before allocating per-target copies.
     const counts = new Map<string,number>()
     for (const {role} of assignments) counts.set(role, (counts.get(role) ?? 0) + 1)
-    const proposals = [...extracted.templates,...patches]
+    const proposals = [...extracted.templates,...patches,...extracted.inferred,...extracted.removals]
     counts.set("caption",[...captionRoles].reduce((n,r)=>n+(counts.get(r) ?? 0),0))
     counts.set("prose",assignments.filter(a=>proseRoles.has(a.role)).length)
     counts.set("afterHeading",counts.get("prose")!)
@@ -330,19 +357,7 @@ export class AnalysisSession {
       throw Error("Analysis limit exceeded")
     const origins = new Map<string,Rule>()
     const incomplete = new Set<Patch>()
-    const names = new Set(extracted.presets.map(p=>p.name))
-    const standard = names.size>1 ? "custom" : extracted.presets[0]?.name ?? preset
-    if (names.size>1) extracted.warnings.push({source:extracted.presets[0]!.source,
-      reason:"Conflicting formatting standards. No new standard applied."})
-    else if (preset!=="custom" && standard!==preset) extracted.warnings.push({source:extracted.presets[0]!.source,
-      reason:"The requested standard overrides the selected base."})
-    const defaults = presetRules(standard,blocks,assignments,undefined,numberedChapters)
     const key = (rule:Rule)=>rule.target+":"+rule.feature
-    // A follow-up asking for a base style must retain explicit settings.
-    const retained = standard==="custom" ? input.prior : input.prior.filter(r=>r.source.kind!=="preset")
-    const explicit = new Set(retained.filter(r=>r.source.kind!=="preset").map(key))
-    const base = defaults.rules.filter(r=>!explicit.has(key(r)))
-    const prior = [...base,...retained]
     const afterHeading = new Set<string>()
     let follows = false
     for (const [i,{id,role}] of assignments.entries()) {
@@ -352,6 +367,59 @@ export class AnalysisSession {
       if (follows && proseRoles.has(role)) afterHeading.add(id)
       follows = !block.protected && /^heading[123]$/.test(role)
     }
+    const names = new Set(extracted.presets.map(p=>p.name))
+    const infer = extracted.inferred.length>0
+    const clear = extracted.clearStandard.length>0
+    if (Number(clear)+Number(infer)+Number(names.size>0)>1) reject()
+    const standard = names.size>1 || infer || clear ? "custom" : extracted.presets[0]?.name ?? preset
+    if (names.size>1) extracted.warnings.push({source:extracted.presets[0]!.source,
+      reason:"Conflicting formatting standards. No new standard applied."})
+    else if (preset!=="custom" && standard!==preset && extracted.presets.length) extracted.warnings.push({source:extracted.presets[0]!.source,
+      reason:"The requested standard overrides the selected base."})
+    const defaults = presetRules(standard,blocks,assignments,undefined,numberedChapters)
+    if (infer) {
+      // Preserve source provenance in inferred templates. Expanded defaults are
+      // replaceable on the next style switch, just like catalog defaults.
+      const expanded = expandRoleRules(extracted.inferred,blocks,assignments,
+        {origins,patches:[],prior:[],incomplete,afterHeading})
+      if (!expanded.rules.length) reject()
+      defaults.rules = expanded.rules.map(r=>({...r,source:{kind:"preset",sourceId:"inferred",version:"v1"}}))
+      defaults.skipped = expanded.skipped
+      defaults.unmatched = expanded.unmatched
+    }
+    const replaceStandard = standard!=="custom" || infer || clear
+    const assigned = new Map(assignments.map(a=>[a.id,a.role]))
+    const removed:string[] = []
+    const removals = new Map<string,typeof extracted.removals>()
+    const matched = new Set<typeof extracted.removals[number]>()
+    for (const removal of extracted.removals) {
+      const group = removals.get(removal.feature) ?? []
+      group.push(removal)
+      removals.set(removal.feature,group)
+    }
+    function keep(rule:Rule) {
+      let remove = false
+      for (const request of removals.get(rule.feature) ?? []) {
+        if (matchesScope(request.target,assigned.get(rule.target)!,afterHeading.has(rule.target))) {
+          matched.add(request)
+          remove = true
+        }
+      }
+      if (remove) removed.push(rule.ruleId)
+      return !remove
+    }
+    const retained = input.prior.filter(r=>{
+      if (!replaceStandard || r.source.kind!=="preset") return keep(r)
+      if (clear) removed.push(r.ruleId)
+      return false
+    })
+    defaults.rules = defaults.rules.filter(keep)
+    for (const request of extracted.removals) {
+      if (!matched.has(request)) extracted.warnings.push({source:request.source,reason:"No matching rule to remove"})
+    }
+    const explicit = new Set(retained.filter(r=>r.source.kind!=="preset").map(key))
+    const base = defaults.rules.filter(r=>!explicit.has(key(r)))
+    const prior = [...base,...retained]
     const scoped = expandRoleRules(extracted.templates,blocks,assignments,{origins,patches,prior,incomplete,afterHeading})
     for (const patch of incomplete) {
       extracted.warnings.push({source:patch.source,reason:"No complete prior setting for this target"})
@@ -392,8 +460,8 @@ export class AnalysisSession {
     const tableDefaults = base.filter(r=>r.feature==="tableText" && changedTables.has(r.target))
     const rules = mergeChanges([...tableDefaults,...retained],resolution.rules)
     return { documentId, structureKey, requirementsKey, model, corrections, assignments, classification,
-      ...extracted, ...resolution, applied:resolution.rules.length, rules, decisions, conflicts:[], pending:[],
+      ...extracted, ...resolution, replaceStandard, removed, applied:resolution.rules.length+removed.length, rules, decisions, conflicts:[], pending:[],
       skipped: [...defaults.skipped,...scoped.skipped],
-      standard:defaults.review, unmatched:scoped.unmatched, unsupported: defaults.unsupported }
+      standard:defaults.review, unmatched:[...scoped.unmatched,...(infer ? defaults.unmatched : [])], unsupported: defaults.unsupported }
   }
 }

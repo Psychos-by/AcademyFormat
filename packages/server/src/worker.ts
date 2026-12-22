@@ -70,7 +70,7 @@ export async function workOnce(store:Store, provider:AnalysisProvider, render = 
       prior:prior?.rules,previousRoles:prior?.assignments})
     // Never persist an incomplete or invalid provider response.
     for (const [key,response] of pending) await store.setCache(lease,key,response)
-    const report = {...analysis,standard:analysis.standard ?? prior?.standard,provider:provider.version,adapter:"docx-v1",originalHash:digest(original),
+    const report = {...analysis,standard:analysis.replaceStandard ? analysis.standard : prior?.standard,provider:provider.version,adapter:"docx-v1",originalHash:digest(original),
       documentWarnings:manuscript.warnings,
       guides:prior?.guides ?? settings.guides.map((sourceId,i)=>({sourceId,filename:req.filenames[i]})),
       guideWarnings:prior?.guideWarnings ?? extracted.map(g=>g.ok ? g.warnings : []),

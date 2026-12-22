@@ -210,6 +210,28 @@ test("P13a native API and worker", async t=>{
   assert.equal(sectionSize(correction,"introduction").value,12)
   assert.equal(sectionSize(correction,"introduction").source.kind,"note")
   assert.equal(correction.report.standard.id,"apa7")
+  const switched = await submit(b,{currentId:correction.id,notes:"Use MLA instead of APA"})
+  await workOnce(store,new FakeProvider(()=>({warnings:[],proposals:[
+    {id:"s1",target:"prose",feature:"alignment",value:"left",inferred:true},
+  ]})))
+  const mla = await get(b,switched)
+  assert.equal(mla.state,"READY")
+  assert.equal(mla.report.standard,undefined)
+  assert.equal(sectionSize(mla,"introduction").source.kind,"note")
+  assert.equal(sectionSize(mla,"abstract"),undefined)
+  const removed = await submit(b,{currentId:mla.id,notes:"Restore original prose font sizes"})
+  await workOnce(store,new FakeProvider(()=>({warnings:[],proposals:[],
+    removals:[{id:"s1",target:"prose",feature:"fontSizePt"}]})))
+  const restored = await get(b,removed)
+  assert.equal(restored.state,"READY")
+  assert.ok(restored.report.rules.length)
+  assert.ok(restored.report.rules.every((r:{source:{sourceId:string}})=>r.source.sourceId==="inferred"))
+  const cleared = await submit(b,{currentId:restored.id,notes:"Remove the style"})
+  await workOnce(store,new FakeProvider(()=>({warnings:[],proposals:[],clearStandard:["s1"]})))
+  const original = await get(b,cleared)
+  assert.equal(original.state,"READY")
+  assert.deepEqual(original.report.rules,[])
+  assert.equal(sha(await request(b,cleared+"/download",200)),baseResult.report.originalHash)
   await request(b,"session",204)
 
   for (const [id,pattern] of [["A",/<w:p>.*?<\/w:p>/],["C",/<w:instrText[^>]*>.*?<\/w:instrText>/],

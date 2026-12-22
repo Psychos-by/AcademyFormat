@@ -6,13 +6,13 @@ Read [agent instructions](../AGENTS.md), [scope](MVP.md), [contracts and decisio
 
 | Field | Current value |
 |---|---|
-| Last update | 2026-12-21 |
-| Phase | P13z versioned exports, watermark and consolidated checks implemented locally. P13m remains active, P13v is mandatory before release, P13j and P14 are ready. P13l remains blocked. |
-| Resume at | Exercise prose, mainText, headings and afterHeading with synthetic live examples for P13m. Then test P13v with a short unstyled title immediately followed by an introduction. |
-| Next technical decision | Define safe title-page boundary evidence. P13u displays the reminder for recognized title blocks. Automatic separation belongs to P13v. |
-| Last verification | P13z passed 207 offline tests, Chromium, persistence, API on retry and the web build. See 2026-12-21 log. Formal release checks remain NOT RUN. |
-| Blockers | Full APA Publication Manual unavailable for P13l. Earlier synthetic probes returned 429, later local live structure calls succeeded. Word, Zotero and Linux font fidelity remain unverified. |
-| Working tree | P13u, P13w, P13x, P13y and P13z are local changes after 1aca806. Restart the API/worker for numbered download headers and new report evidence. No backfill for older revisions. |
+| Last update | 2026-12-22 |
+| Phase | P13aa implemented locally with offline and native API evidence. Live interpretation and P13m remain ACTIVE. P13v is mandatory before release. P13j and P14 are ready. |
+| Resume at | Run synthetic live requests for “use APA7 formatting, justified text, headers 14pt”, “use MLA instead of APA”, then restore original heading sizes. Check P13m prose, mainText, headings and afterHeading. |
+| Next technical decision | Confirm v10 interpretation and coverage. Then define safe title-page boundary evidence for P13v. |
+| Last verification | P13aa passed 215 offline tests, web build and synthetic API round trip. Formal release checks remain NOT RUN. |
+| Blockers | No implementation blocker. Live model output unverified. Full APA Publication Manual unavailable for P13l. Word, Zotero and Linux font fidelity remain unverified. |
+| Working tree | P13aa local changes after 9ef8db0. Restart API/worker for v10 and reload client. Existing revisions are unchanged. |
 
 ## How to track work
 
@@ -52,6 +52,7 @@ Use TODO, ACTIVE, BLOCKED or DONE. A TODO row is ready when all dependencies are
 | P13x | DONE | P13w | Collapse improvement categories, separate manual review from missing comparison data, prioritize check results and restore form spacing. | T09, D26 addendum and 2026-12-21 log |
 | P13y | DONE | P13x | Plain-language check outcomes and green Fixed markers on corrected rows at both widths. | T09 browser assertions, 2026-12-21 log |
 | P13z | DONE | P13y | Group informational outcomes, number exported revisions, strengthen preview-only domain watermark. | T09 and P13z architecture note, 2026-12-21 log |
+| P13aa | ACTIVE | P13z | Infer named styles, resolve informal headings and support scoped rule removal across revisions. | 2026-12-22 log, tests/{analysis,openai,summary}.test.ts and tests/api.integration.ts. Live phrasing pending. |
 | P13v | TODO | P13q | Mandatory before release. Detect a title page even without styles or a break, protect its contents, start the next content on a fresh page and show a manual formatting reminder. Verify missing, existing and ambiguous boundaries in DOCX, PDF and the browser. | F04, T02, T09, T12. Failure reproduced 2026-12-20. |
 | P13q | DONE | P13p | Separate section context from block roles, reconcile heading depth and apply grouped formatting with scoped exceptions. | D24, tests/consistency.test.ts, 2026-12-20 log |
 | P13p | DONE | P13o | Correct standalone section labels and remove redundant subsection page breaks with preservation checks. | D23, tests/consistency.test.ts, 2026-12-20 replay |
@@ -344,3 +345,9 @@ Append a short entry for every working session. Keep the latest actionable state
 
 - Changed apps/web/{main,Summary,Preview}.tsx, packages/{persistence/src/index,server/src/api}.ts, tests/browser.integration.ts, README and docs/{PLAN,MVP,ACCEPTANCE,ARCHITECTURE}.md. Folded unknown original values into No change needed, kept uncertain output separate. Rank completed versions for both downloads. Strengthened the translucent preview-only domain overlay.
 - `pnpm typecheck`, `pnpm check` (207 offline), `pnpm build:web`, `pnpm test:browser` and `git diff --check` passed. Verified DOCX names through rev5 with Undo, failures and reload, PDF names at rev1 and rev3 and clean artifact hashes. Inspected artifacts/browser/watermark.png. `node --test --test-concurrency=1 tests/persistence.integration.ts tests/api.integration.ts` passed nine storage tests, API fetch failed with EPIPE. Isolated `pnpm test:api` passed. No live AI, Safari, physical phone, Word or Zotero checks. Next exercise synthetic P13m requests and mandatory P13v title-page boundaries.
+
+### 2026-12-22 — P13aa inferred style defaults and removals
+
+- Updated packages/intelligence/src/{analysis,openai}.ts, packages/instructions/src/resolve.ts, packages/server/src/worker.ts, apps/web/Summary.tsx, tests/{analysis,openai,summary}.test.ts, tests/api.integration.ts, README.md and docs/{PLAN,MVP,ACCEPTANCE,ARCHITECTURE}.md. Added informal heading guidance, validated noncatalog defaults, scoped withdrawals, clear-standard, bounded context and a persistent review notice.
+- `pnpm check` passed typecheck and 215 offline tests. `pnpm test:api` passed the synthetic worker, PostgreSQL and LibreOffice journey including APA replacement, preserved explicit settings, removal-only revisions and a byte-identical download after clearing the remaining defaults. `pnpm build:web` passed with Lucide directive warnings. `git diff --check` passed.
+- No paid live call or private manuscript replay. Mock results verify processing only. Inferred settings can be incomplete or inaccurate. Whole compound rules are removed together. Browser and desktop Word checks deferred to release, with summary labels and notices tested offline. Next run the synthetic live sequence in the handoff.

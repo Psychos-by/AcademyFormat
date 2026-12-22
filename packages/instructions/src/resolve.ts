@@ -46,6 +46,13 @@ export function resolveRules(input: unknown) {
 }
 
 type Patch = z.infer<typeof CompoundPatch> & {target:string,source:Rule["source"],ruleId:string}
+export function matchesScope(scope:string, assigned:string, followsHeading:boolean) {
+  if (scope==="afterHeading") return followsHeading
+  if (scope==="prose") return proseRoles.has(assigned)
+  if (scope==="headings") return /^heading[123]$/.test(assigned)
+  return assigned===scope || (scope==="caption" && captionRoles.has(assigned))
+}
+
 export function expandRoleRules(input: unknown, blocks: unknown, assignments: unknown,
   context?: {origins:Map<string,Rule>,patches:Patch[],prior:Rule[],incomplete:Set<Patch>,afterHeading?:Set<string>}) {
   // Role-scoped templates use the role name in place of a physical target ID.
@@ -69,11 +76,7 @@ export function expandRoleRules(input: unknown, blocks: unknown, assignments: un
     let matched = false
     for (const block of inventory.blocks) {
       const assigned = roles.get(block.id)!
-      const matches = conditional ? context?.afterHeading?.has(block.id) :
-        role==="prose" ? proseRoles.has(assigned) :
-        role==="headings" ? /^heading[123]$/.test(assigned) :
-        assigned === role || (role === "caption" && captionRoles.has(assigned))
-      if (!matches) continue
+      if (!matchesScope(role,assigned,context?.afterHeading?.has(block.id) ?? false)) continue
       matched = true
       const target = block.id
       let template:Rule

@@ -61,3 +61,7 @@ Compile a synthetic non-APA profile using the same version string as an APA prof
 ## Release gate
 
 All T01–T13 must pass on the release candidate with linked evidence, including T03 and manual checks. Run offline tests on ordinary changes. Use synthetic inputs for live OpenAI checks. Record unavailable tools or credentials as unverified, never as passes. Block release on unexplained content loss, repair prompts, broken supported tables, unauthorized access or preview/download mismatch. Disclose remaining renderer differences and unsupported layout rules.
+
+### T07 and T09 — Style inference and rule removal
+
+Use a synthetic guide requesting MLA and a note requesting 14 pt headers. Check source attribution, explicit precedence, inferred settings and the review notice. Switch from APA to MLA and back. Verify superseded defaults and stale standard metadata disappear, custom rules survive and protected blocks stay untouched. Restore original prose font sizes, then clear the style. With no remaining rules compare the download hash to the original. Reject invented IDs, invalid target-feature pairs and invalid sizes. Repeat with live synthetic requests before release.

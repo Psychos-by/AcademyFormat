@@ -38,6 +38,8 @@ Show students what formatting changed and what still needs their attention when 
 
 AI reconciles initial guides, notes and requested presets together. Prefer explicit instructions over examples and preset defaults. Retain conflict decisions and sources in the revision record. When a safe choice is unavailable, preserve the affected content and report the limitation. Protect the title page by default.
 
+For a named style outside the catalog, let AI estimate supported layout settings from the requested style and label them for review. Interpret informal terms by likely intent, including “14pt headers” as section headings absent page or table context. Switching styles replaces prior style defaults while retaining explicit custom settings. Allow withdrawal of a scoped formatting feature to restore original formatting, or removal of all style defaults. Never delete manuscript content.
+
 Each later request overrides earlier requirements only where the same targets and properties overlap. Preserve unrelated requirements. Count each successful follow-up request once, even if it changes several properties. Display “Follow-up requests used: 0/10” initially. Limit each session to ten successful follow-ups. Keep Undo and downloads available at the limit. Failed requests, retries of the same completed request and Undo never change the count.
 
 ## Required formatting capabilities

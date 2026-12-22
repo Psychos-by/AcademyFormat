@@ -1,4 +1,4 @@
-import { compatibleRole, Role, Rule } from "@academy/core"
+import { compatibleRole, Feature, Role, Rule } from "@academy/core"
 import { ProfileId, profiles } from "@academy/instructions/catalog"
 import { z } from "zod"
 import {
@@ -24,10 +24,19 @@ const prompts = {
     "For general text or paragraph formatting (including justification) use prose. This includes introduction, main text, conclusions and appendix prose. " +
     "Use mainText only when expressly restricted to the main chapters. Use introduction, conclusions or appendix for named sections. " +
     "Use headings for all heading levels. Emit specific exceptions separately. " +
-    "The preset field is a fallback applied separately. Only extract requirements stated in source blocks, including exceptions to that fallback. " +
-    "Each source block needs a proposal, explicit preset request (" + profiles.map(p=>p.label+" = "+p.id).join(", ") + "), or warning. Never infer requirements from examples. " +
-    "Emit at most one proposal per source ID, target and feature. Warn about ambiguity or " +
-    "unsupported requests instead of guessing. Mark unrelated blocks irrelevant. Limit warnings to one per source ID. " +
+    "Use the most likely formatting intent. Interpret '14pt headers' as headings fontSizePt 14 unless page or table headers are indicated. " +
+    "The preset is a fallback. active summarizes previous rules, not new instructions. Do not repeat active rules. " +
+    "For an explicitly requested built-in standard use presets (" + profiles.map(p=>p.label+" = "+p.id).join(", ") + "). Never select a negated or replaced style. " +
+    "For other requested named styles such as MLA, use your knowledge of the style to propose its supported layout defaults with inferred=true. " +
+    "Cover applicable section margins, prose, headings, quotations and bibliography. Use complete values. Do not invent a style you do not recognize. " +
+    "For 'use MLA instead of APA' emit MLA defaults only. Any inferred defaults replace the old standard automatically. " +
+    "Use inferred=false for explicit settings, including exceptions and informal wording. Prefer explicit settings over inferred defaults on the same target and feature. " +
+    "Use removals to withdraw a previous rule by target and feature, restoring original formatting. Only remove rules when requested. " +
+    "For removing the entire standard without replacement use clearStandard with the requesting block ID. Keep unrelated custom rules. " +
+    "Disabling bold, borders etc. explicitly means proposing false or none, not withdrawing the rule. " +
+    "Every source block needs a proposal, preset, removal, clearStandard ID or warning. Never infer requirements from examples. " +
+    "Emit at most one proposal per source ID, target and feature. Warn for unsupported requests or genuine unresolved ambiguity. " +
+    "Mark unrelated blocks irrelevant. Limit warnings to one per source ID. " +
     "Use points for font sizes and paragraph spacing and millimeters for indentation, page margins, gutter and header/footer distances. " +
     "For firstLineMm limited to prose immediately after headings use target afterHeading. Never generalize a conditional request to all body paragraphs. " +
     "Use section for page settings, six hexadecimal digits for color and negative firstLineMm for hanging indents. " +
@@ -59,7 +68,7 @@ const proposals = Rule.options.map(({ shape }) => {
     feature === "captionParts" ? z.strictObject({numberBold:z.boolean().nullable(),titleItalic:z.boolean().nullable()}) :
     feature === "tableBorders" ? nullableBorders :
     feature === "fontFamily" || feature === "color" ? z.string() : feature === "headingLevel" ? z.int() : shape.value
-  return z.strictObject({ feature: z.enum([feature]), id: z.string(), target: feature==="firstLineMm" ? z.enum([...targets,"afterHeading"]) : z.enum(targets), value })
+  return z.strictObject({ inferred:z.boolean(), feature: z.enum([feature]), id: z.string(), target: feature==="firstLineMm" ? z.enum([...targets,"afterHeading"]) : z.enum(targets), value })
 })
 const wire = {
   resolve:z.strictObject({ruleId:z.string().nullable(),reason:z.string()}),
@@ -68,6 +77,8 @@ const wire = {
   }),
   requirements: z.strictObject({
     presets:z.array(z.strictObject({id:z.string(),name:ProfileId})),
+    clearStandard:z.array(z.string()),
+    removals:z.array(z.strictObject({id:z.string(),target:z.enum([...targets,"afterHeading"]),feature:Feature})),
     proposals: z.array(z.union(proposals)),
     warnings: z.array(z.strictObject({ id: z.string(), reason: z.enum(["irrelevant", "ambiguous", "unsupported", "unsafe"]) })),
   }),
@@ -89,7 +100,9 @@ function decode(task: AnalysisRequest["task"], content: string) {
       proposal.value = JSON.parse(JSON.stringify(proposal.value), (_, v) => v === null ? undefined : v)
     }
   }
-  return RequirementsResponse.parse({...parsed,proposals:parsed.proposals.map(p=>
+  return RequirementsResponse.parse({...parsed,
+    removals:parsed.removals.map(r=>r.target==="mainText" ? {...r,target:"body"} : r),
+    proposals:parsed.proposals.map(p=>
     p.target==="mainText" ? {...p,target:"body"} : p)})
 }
 
@@ -171,7 +184,7 @@ export function openAIProvider({ apiKey, model, timeoutMs = 30_000 }: {
     throw Error("Invalid OpenAI configuration")
   }
   return {
-    model,version: "openai-v9-" + model,
+    model,version: "openai-v10-" + model,
     async analyze(request,meter) {
       const signal = AbortSignal.timeout(timeoutMs)
       let phase:"other"|"connection"|"output" = "other"
