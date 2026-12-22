@@ -87,7 +87,7 @@ Record the decision here with date, dependency versions, evidence paths, known u
 
 Use selective OOXML edits behind the DOCX adapter for P04. Both approaches passed the [bounded comparison](evidence/P02.md). Office Kit 0.2.2 (MIT) offers typed run and range APIs and would reduce border logic, but its no-op rewrites package metadata. fflate 0.8.4 (MIT) and @xmldom/xmldom 0.9.12 (MIT) let us preserve untouched parts and constrain the expected XML diff. We own namespace, schema order, style inheritance, border precedence and validation logic. Keep Office Kit as a comparison dependency only.
 
-The probes assume trusted fixture ZIPs, known prefixes, a single plain run and a simple grid. Never run these helpers against uploads. P04 needs bounded extraction, safe XML handling, private anchors and fail-closed validation. Revisit if complex preservation, Word behavior or effective borders fail. Desktop checks remain with P15.
+The probes assume trusted fixture ZIPs, known prefixes, a single plain run and a simple grid. Never run these helpers against uploads. P04 needs bounded extraction, safe XML handling, private anchors and fail-closed validation. Revisit if complex preservation, Word behavior or effective borders fail. Desktop checks remain with P22.
 
 ## D02 — Resolved rules and planning, 2026-12-17
 
@@ -125,7 +125,7 @@ One AnalysisSession per authorized session caches up to 32 promises per task, in
 
 ## D08 — Local conversion and publication, 2026-12-17
 
-Use a fresh macOS sandbox-exec process and LibreOffice profile for each job. Avoid shared office listeners, inherited credentials and PATH-based executable selection. The macOS profile denies IP networking, permits the local LibreOffice IPC socket pattern and restricts data reads and writes to the declared paths. An unavailable sandbox fails closed. This local boundary depends on macOS. P14 needs an equivalent network-disabled deployment adapter with container resource limits.
+Use a fresh macOS sandbox-exec process and LibreOffice profile for each job. Avoid shared office listeners, inherited credentials and PATH-based executable selection. The macOS profile denies IP networking, permits the local LibreOffice IPC socket pattern and restricts data reads and writes to the declared paths. An unavailable sandbox fails closed. This local boundary depends on macOS. P20 needs an equivalent network-disabled deployment adapter with container resource limits.
 
 Revalidate candidate bytes against the original and the authorized plan. Render a private copy and never save office output over the DOCX. Ignore converter logs, bound runtime and file size, check a single regular PDF, remove job files and parse every page with PDF.js. Compare explicit requested fonts against observed PDF font names. Missing fonts warn because aliasing, scripts and fallback can change pagination. Only after these checks may the store publish both artifacts under the same lease. P12 must renew the lease during conversion, mark failures, retain warnings and authorize access. See [P10 evidence](evidence/P10.md).
 
@@ -137,7 +137,7 @@ Use paragraph and run overrides for selected properties so shared styles remain 
 
 ## D10 — Native local development and VPS deployment, 2026-12-17
 
-Use local Node.js, PostgreSQL and the macOS LibreOffice adapter through browser development and testing. Docker is optional on developer machines. Prepare Docker Compose for the existing Linux VPS under P14. Verify Linux rendering, fonts, network isolation and pagination on the deployment target before release. No VPS changes are part of local implementation.
+Use local Node.js, PostgreSQL and the macOS LibreOffice adapter through browser development and testing. Docker is optional on developer machines. Prepare Docker Compose for the existing Linux VPS under P20. Verify Linux rendering, fonts, network isolation and pagination on the deployment target before release. No VPS changes are part of local implementation.
 
 ## D10 — Academic formatting, 2026-12-17
 
@@ -179,7 +179,7 @@ Serve the landing page and application at `https://formatmywork.com/`. Route `/a
 
 Supersedes D13's tab-only recovery for accepted jobs. Use the first accepted revision UUID in `?job=` as a stable reference through adjustments and Undo. Keep filenames and credentials out of the URL. A bookmark opens the current session state, with no access to discarded results.
 
-Keep incomplete uploads in tab storage. On initial submission the API issues a 14-day HttpOnly, SameSite=Strict cookie scoped to that job's resume endpoint. A same-origin POST with a custom header exchanges the cookie for the existing bearer after session authorization. Server expiry and deletion override cookie lifetime. This allows new tabs without placing tokens in local storage or making the link transferable. Anyone using the same browser profile with the bookmark can resume. Clearing cookies loses access. P14 must forward HTTPS protocol information so the API sets Secure.
+Keep incomplete uploads in tab storage. On initial submission the API issues a 14-day HttpOnly, SameSite=Strict cookie scoped to that job's resume endpoint. A same-origin POST with a custom header exchanges the cookie for the existing bearer after session authorization. Server expiry and deletion override cookie lifetime. This allows new tabs without placing tokens in local storage or making the link transferable. Anyone using the same browser profile with the bookmark can resume. Clearing cookies loses access. P20 must forward HTTPS protocol information so the API sets Secure.
 
 Read the validated original filename from the authorized session. Send the suffixed Unicode filename in Content-Disposition so the browser's blob download and direct API download agree.
 
@@ -189,7 +189,7 @@ Count provider requests independently of the successful change counter. The Open
 
 Use a short PostgreSQL advisory lock across workers for checking revision, document and UTC-day limits and reserving funds. A post-call check alone could allow concurrent overspending. Release the estimate on settlement using reported usage. Missing usage retains the conservative reservation. An unpriced call blocks later capped work within its scope. Budgets cover estimated spending since metering began. See README for rate sources and limitations.
 
-Migration 004 cascades revision details on cleanup and detaches the anonymous per-session daily counters. No text, filename, credential, prompt or provider response belongs in the ledger. An in-flight settlement can still update anonymous counters after deletion. The admin endpoint accepts a separate operator key, never a student credential. Lookup by any live revision UUID returns only usage metadata from that document, including prior branches. The 30-day view averages by active session because no account identity exists. The key is memory-only in the SPA. Route /usage to the SPA and protect API headers during P14 deployment.
+Migration 004 cascades revision details on cleanup and detaches the anonymous per-session daily counters. No text, filename, credential, prompt or provider response belongs in the ledger. An in-flight settlement can still update anonymous counters after deletion. The admin endpoint accepts a separate operator key, never a student credential. Lookup by any live revision UUID returns only usage metadata from that document, including prior branches. The 30-day view averages by active session because no account identity exists. The key is memory-only in the SPA. Route /usage to the SPA and protect API headers during P20 deployment.
 
 ## D17 — Corrections and PDF delivery, 2026-12-18
 
@@ -201,7 +201,7 @@ Use the authenticated formatted preview bytes for PDF delivery even while viewin
 
 Recognize `apa7` or `APA 7` as the sole nonempty student note, case-insensitively. Record the note source and feed the same preset expansion used by validated provider requests. Leave guides and contextual text to normal analysis. This avoids a separate test-only formatting path. Structure analysis still runs for a new manuscript. Offline test mode relies on native heading styles and the existing protection and header checks for table borders.
 
-P13j will require a typed insert operation for a missing TOC, distinct from refreshing an existing field. Authorize only the generated field and derived contents in preservation checks. Keep the original text invariant and avoid guessing at manual contents or ambiguous placement. Verify the rendered pages before delivery and test refresh in desktop Word.
+P19 will require a typed insert operation for a missing TOC, distinct from refreshing an existing field. Authorize only the generated field and derived contents in preservation checks. Keep the original text invariant and avoid guessing at manual contents or ambiguous placement. Verify the rendered pages before delivery and test refresh in desktop Word.
 
 ## D19 — Optional base standards, 2026-12-18
 
@@ -267,7 +267,7 @@ Keep verified differences available within individually collapsed categories. Pr
 
 Read the original filename, validated artifact and successful revision ordinal together. The session serializes jobs, so rank READY versions within the session by creation time and ID. This works for existing revisions without a migration. Undo returns to an earlier ordinal while a later edit gets a fresh number. Failed requests, retries before publication and downloads consume no numbers. The API supplies the same stem for both formats. Only the browser paints the translucent FormatMyWork.com text over completed PDF canvases.
 
-### P13aa — Inferred styles and rule withdrawal
+### P16 — Inferred styles and rule withdrawal
 
 OpenAI v10 receives a bounded inventory of active rule origins, roles and features with each requirements chunk. Use model knowledge for requested styles outside the catalog. No external lookup or citation rewriting. Validate every inferred proposal against the normal target and value contracts and keep its source in the report. Give expanded defaults a reserved inferred preset origin so a subsequent switch drops them and the UI can flag them for review. Treating these as explicit edits would leave stale defaults after a switch. A new base keeps explicit settings. Reject mixed style actions or an inferred style with no applicable targets.
 

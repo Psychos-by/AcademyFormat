@@ -4,26 +4,61 @@ Read [agent instructions](../AGENTS.md), [scope](MVP.md), [contracts and decisio
 
 ## Current handoff
 
-| Field | Current value |
-|---|---|
-| Last update | 2026-12-22 |
-| Phase | P13ab page setup on title sections verified locally. Live interpretation and P13m remain ACTIVE. P13v is mandatory before release. P13j and P14 are ready. |
-| Resume at | Run synthetic live requests for “use APA7 formatting, justified text, headers 14pt”, “use MLA instead of APA”, then restore original heading sizes. Check P13m prose, mainText, headings and afterHeading. |
-| Next technical decision | Confirm v10 interpretation and coverage. Then define safe title-page boundary evidence for P13v. |
-| Last verification | P13ab passed 216 offline tests, API downloads and preview tests. Formal release checks remain NOT RUN. |
-| Blockers | No implementation blocker. Live model output unverified. Full APA Publication Manual unavailable for P13l. Word, Zotero and Linux font fidelity remain unverified. |
-| Working tree | P13ab local changes after c413f31. Restart API/worker. Reapply previously skipped margins in a new request. Existing revisions are unchanged. |
+Updated 2026-12-22 against `61638fb`. **P16 is active.** The next feature to implement is **P18**, automatic title-page separation.
 
-## How to track work
+Start with a synthetic DOCX containing headings and body text. With no preset selected, request “use APA7 formatting, justified text, headers 14pt”. Compare the live proposals with the saved DOCX, then continue the P16 sequence below. Record the model, revision and observed results without storing private text.
 
-Use TODO, ACTIVE, BLOCKED or DONE. A TODO row is ready when all dependencies are DONE. Prefer one ACTIVE task per agent. Replace the dash in the evidence column with paths to relevant code/tests and the session log date or evidence file. Record partial outcomes even if the task remains open. Update the handoff above whenever work pauses. Never infer a pass from an installed dependency.
+The page setup fix is committed in `61638fb`. Restart any older API worker before testing. Previously skipped margins need a new request. The last run passed 216 offline tests, the API journey and five preview tests. [Formal release checks](#release-record) have not run yet.
 
-## Work breakdown
+## Open tasks
+
+| ID | Task | Status | Depends on | Remaining work |
+|---|---|---|---|---|
+| P16 | Verify live instruction parsing | ACTIVE | P13z | Verify the rules the live model produces for informal wording, style changes and removals. |
+| P17 | Verify live document classification | TODO | P13k | Verify which blocks receive rules and how the app handles incompatible roles. |
+| P18 | Separate the title page | TODO | P13q | Detect an unstyled title and start the next content on a fresh page. |
+| P19 | Generate a Word table of contents | TODO | P13i | Insert a missing, editable TOC only when requested. |
+| P20 | Prepare VPS deployment | TODO | P13h | Verify Docker Compose and Linux rendering from a clean setup. |
+| P21 | Audit APA coverage | BLOCKED | P13k | The full APA Publication Manual is unavailable. |
+| P22 | Verify the release candidate | TODO | P16, P17, P18, P19, P20 | Run T01–T13 and record evidence for the candidate. |
+
+### Completion criteria
+
+- **P16 · Instructions (T06, T07, T09).** `c413f31` covers inferred defaults, overrides and withdrawal with mock and API tests. After the initial request above, try “use MLA instead of APA”, then restore original heading sizes. Check 14 pt headings, justified prose, removal of obsolete APA defaults, retention of explicit edits and the inferred-style notice. Repeat with a guide. Verify saved values and report any unsupported instructions. Live results are pending.
+- **P17 · Structure (T02, T07).** D20 and `tests/openai.test.ts` cover incompatible roles and invalid block IDs offline. The original live failure remains unexplained. Run a synthetic live retry with headings and multiple sections across chunks. Check prose, main chapters, heading levels and the first paragraph after a heading. Verify uncertain content stays untouched and follow-ups reuse the structure. Record any remaining coverage gaps.
+- **P18 · Title page (F04, T02, T09, T12).** Reproduce the 2026-12-20 failure with a short unstyled title followed by an introduction. Preserve title content and typography, allow page setup and display the reminder. Check missing, existing and ambiguous boundaries in DOCX, PDF and the browser. Avoid duplicate breaks. Required before release.
+- **P19 · Contents (T05, T12).** Use heading levels 1–3 for an explicit note or guide request. Preserve existing and manual contents, warn on ambiguity and prevent duplicates. Validate the field, verify PDF page numbers and refresh in Word.
+- **P20 · Deployment (T01–T11, T13).** Document startup, limits, isolation, expiry, provider disclosure and error handling. Verify Linux fonts and rendering, build failure fixture E and link automated clean-run evidence.
+- **P21 · Standards (F09, T06).** Obtain the full manual and compare both current APA profiles and their guidance clause by clause. Check gaps identified in the earlier v2 review against the current catalog (v5 at handoff). Implement missing supported rules and document exceptions. The public checklist alone cannot establish full compliance.
+- **P22 · Release (T01–T13).** Check the release build with synthetic live OpenAI requests, desktop Word and Zotero. Compare previews and downloads, record limitations and complete the release record. Do not release with unverified required cases.
+
+### Tracking rules
+
+Use the next unused number (currently P23) for each new task. Keep IDs stable when priorities change. Give separately verifiable work its own row. Use a heading for a group of related tasks. Keep one ACTIVE row per agent. A TODO row is ready when its dependencies are DONE. Record the exact obstacle for BLOCKED work. Move a row to completed work only when its exit criteria have evidence. Update the handoff and append a dated log entry each session.
+
+Older references map to the current IDs as follows. P13aa → P16, P13m → P17, P13v → P18, P13j → P19, P14 → P20, P13l → P21 and P15 → P22. Earlier completed tasks retain their original IDs. The session log records status at the time of each entry.
+
+## Release record
+
+Record outcomes per case as PASS, FAIL, BLOCKED or NOT RUN. Link the candidate revision, commands and evidence. Split grouped rows when results differ.
+
+| Checks | Outcome | Evidence |
+|---|---|---|
+| T01, T02 — preservation and layout | NOT RUN | — |
+| T03, T04 — mandatory tables | NOT RUN | — |
+| T05 — academic objects and pagination | NOT RUN | — |
+| T06, T07 — guides, presets and AI | NOT RUN | — |
+| T08, T09 — delivery safety and browser journey | NOT RUN | — |
+| T10, T11 — isolation, expiry and recovery | NOT RUN | — |
+| T12 — Word and Zotero | NOT RUN | — |
+| T13 — usage and spending limits | NOT RUN | — |
+
+## Completed work
 
 | ID | Status | Depends on | Deliverable and exit criteria | Evidence |
 |---|---|---|---|---|
 | P01 | DONE | — | Bootstrap pnpm TypeScript workspace, minimal core and DOCX modules, offline Vitest, type checks, local artifact and secret ignores. Pin tool versions and document verified setup/test commands. | packages/, tests/workspace.test.ts, README.md, 2026-12-17 log |
-| P02 | DONE | P01 | Build synthetic A–C fixtures. Compare library and selective OOXML edits on no-op, paragraph font and visible grid-to-minimal changes. Record automated T01, T03, T04 subset and D01 decision with reproducible commands. Track desktop verification separately in P15. | [Comparison](evidence/P02.md), D01 |
+| P02 | DONE | P01 | Build synthetic A–C fixtures. Compare library and selective OOXML edits on no-op, paragraph font and visible grid-to-minimal changes. Record automated T01, T03, T04 subset and D01 decision with reproducible commands. Track desktop verification separately in P22. | [Comparison](evidence/P02.md), D01 |
 | P03 | DONE | P02 | Define shared schemas for stable IDs, roles, source locations, rules, conflicts, capability flags, operations and revision states. Test invalid targets, absent/false/zero and deterministic planning in T02, T07. | packages/core/src, tests/contracts.test.ts, D02, 2026-12-17 log |
 | P04 | DONE | P03 | Build production DOCX inspector, private anchors, copy-on-write adapter and integrity validator. Verify automated T01 and corruption cases from T08 before expanding formatting. | packages/docx/src, tests/manuscript.test.ts, D05 |
 | P05 | DONE | P04 | Implement F05 first. Exercise all basic table modes, cell-level overrides, header repeat and preservation on B/C. Pass T03 and T04 XML checks. Preview checks follow in P10. | [Table evidence](evidence/P05.md), D06 |
@@ -45,42 +80,18 @@ Use TODO, ACTIVE, BLOCKED or DONE. A TODO row is ready when all dependencies are
 | R01 | DONE | P13g | Compare the processed Formatigo page with local results and identify release investigations and additions. | [Research](FORMATIGO.md), 2026-12-18 log |
 | P13h | DONE | P13g | Ten corrections, 14-day deadline, preview watermarks and PDF delivery. | D17, 2026-12-18 P13h log |
 | P13i | DONE | P13h | Resolve standalone apa7 instructions and add missing TOC generation to release scope. | D18, 2026-12-18 log |
-| P13j | TODO | P13i | Before release, generate a missing native Word TOC from headings 1–3 on explicit request or guide requirement. Preserve manual and existing contents, validate generated fields and PDF pagination, warn on ambiguity and verify refresh in Word. | T05, T12 |
 | P13k | DONE | P13i | Optional APA standard selection, expanded versioned rules and manual checks, guide and correction precedence. | D19, 2026-12-18 log |
 | P13u | DONE | P13q | Redesign the preview and revision page to show verified formatting totals, a breakdown, before/after examples and remaining checks. Keep comparison, adjustments, Undo and downloads accessible. Verify counts across revisions on desktop and mobile. | [R01 research](FORMATIGO.md), T09 workflow cases. D25, tests/comparison.test.ts, 2026-12-21 verification. |
 | P13w | DONE | P13u | Single-column results, thumbnail gallery, all verified improvements and rule outcomes, streamlined downloads without APA reference panels. | D26, T09, tests/browser.integration.ts and tests/comparison.test.ts, 2026-12-21 |
 | P13x | DONE | P13w | Collapse improvement categories, separate manual review from missing comparison data, prioritize check results and restore form spacing. | T09, D26 addendum and 2026-12-21 log |
 | P13y | DONE | P13x | Plain-language check outcomes and green Fixed markers on corrected rows at both widths. | T09 browser assertions, 2026-12-21 log |
 | P13z | DONE | P13y | Group informational outcomes, number exported revisions, strengthen preview-only domain watermark. | T09 and P13z architecture note, 2026-12-21 log |
-| P13aa | ACTIVE | P13z | Infer named styles, resolve informal headings and support scoped rule removal across revisions. | 2026-12-22 log, tests/{analysis,openai,summary}.test.ts and tests/api.integration.ts. Live phrasing pending. |
-| P13ab | DONE | P13z | Allow section page setup through title protection from standards, guides and notes while preserving title content. | 2026-12-22 log, tests/layout.test.ts, API and preview integration |
-| P13v | TODO | P13q | Mandatory before release. Detect a title page even without styles or a break, protect its contents, start the next content on a fresh page and show a manual formatting reminder. Verify missing, existing and ambiguous boundaries in DOCX, PDF and the browser. | F04, T02, T09, T12. Failure reproduced 2026-12-20. |
+| P13ab | DONE | P13z | Allow section page setup through title protection from standards, guides and notes while preserving title content. | `61638fb`, 2026-12-22 log, tests/layout.test.ts, API and preview integration |
 | P13q | DONE | P13p | Separate section context from block roles, reconcile heading depth and apply grouped formatting with scoped exceptions. | D24, tests/consistency.test.ts, 2026-12-20 log |
 | P13p | DONE | P13o | Correct standalone section labels and remove redundant subsection page breaks with preservation checks. | D23, tests/consistency.test.ts, 2026-12-20 replay |
 | P13o | DONE | P13n | Centralize configurable standards and prove independent formatting using a non-APA profile. | D22, tests/consistency.test.ts, 2026-12-20 log |
 | P13n | DONE | P13k | Normalize APA prose and native headings, infer simple headers and verify borders, scope post-heading corrections, validate manual indentation and report residual layout issues. Test synthetic DOCX and rendered output. | D21, tests/consistency.test.ts, 2026-12-20 replay |
-| P13m | ACTIVE | P13k | Diagnose live structure reconciliation failures and safely handle incompatible model role suggestions with offline regression coverage. | D20, tests/openai.test.ts, 2026-12-20 log; live retry pending |
-| P13l | BLOCKED | P13k | Audit v2 against every clause of both standards, fill missing rules and verify unsupported guidance. | Public APA checklist and examples do not include every manual exception. Full Publication Manual unavailable in workspace. |
 | R02 | DONE | P13k | Review generated Polish paper and actual APA 7 result for formatting and structural gaps. | [Audit](APA7-RESULT-AUDIT.md), 2026-12-18 log |
-| P14 | TODO | P13h | Complete Docker Compose startup for the VPS, documented limits, isolation, expiry, provider disclosure and error handling. Build E, run automated T01–T11 and T13 from clean setup and link results. | — |
-| P15 | TODO | P14, P13j, P13v | Verify release candidate. Run live synthetic OpenAI checks, desktop Word and Zotero checks, T01–T13, and document limitations. Fill release record below. No release with unverified required cases. | — |
-
-Dependencies allow independent work on guides, rendering and persistence once their contracts exist. If a task grows, split it into numbered subtasks here, retain its parent exit criteria and document remaining work.
-
-## Release record
-
-Record outcomes per case as PASS, FAIL, BLOCKED or NOT RUN. Link the candidate revision, commands and evidence. Split grouped rows when results differ.
-
-| Checks | Outcome | Evidence |
-|---|---|---|
-| T01, T02 — preservation and layout | NOT RUN | — |
-| T03, T04 — mandatory tables | NOT RUN | — |
-| T05 — academic objects and pagination | NOT RUN | — |
-| T06, T07 — guides, presets and AI | NOT RUN | — |
-| T08, T09 — delivery safety and browser journey | NOT RUN | — |
-| T10, T11 — isolation, expiry and recovery | NOT RUN | — |
-| T12 — Word and Zotero | NOT RUN | — |
-| T13 — usage and spending limits | NOT RUN | — |
 
 ## Session log
 
@@ -358,3 +369,8 @@ Append a short entry for every working session. Keep the latest actionable state
 - Updated packages/core/src/contracts.ts, packages/docx/src/inspect.ts, tests/{academic,analysis,layout}.test.ts, tests/{api,preview}.integration.ts and docs/{PLAN,MVP,ACCEPTANCE,ARCHITECTURE}.md. Share a setting-specific title exemption across rule expansion, planning and execution. Preserve landscape exceptions and visible first-page number restrictions.
 - `pnpm check` passed typecheck and 216 offline tests. `pnpm test:api` passed with a synthetic title, four preset margins and sequential parsed 35 mm left and 40 mm right requests verified in downloaded DOCX. `pnpm test:preview` passed all five tests including table modes. Added PDF sheet measurement and reran `node --test --test-name-pattern="T02 isolated title" tests/preview.integration.ts` successfully. All three pages were A4. `git diff --check` passed.
 - Page setup may reflow titles. No private manuscript processing or live calls for this deterministic rule change. No browser or desktop Word run, client unchanged and Word verification remains in P15. Next verify P13aa and P13m with synthetic live examples, then exercise title separation for P13v.
+
+### 2026-12-22 — Plan and status review
+
+- Reconciled docs/PLAN.md with `c413f31`, `61638fb` and the test history. Updated current references in README.md and docs/{ACCEPTANCE,ARCHITECTURE,FORMATIGO}.md. Assigned P16–P22 once to the seven unfinished tasks. P16 remains active. P17 is queued with offline evidence retained. P21 still lacks the full manual. No feature or acceptance outcome changed.
+- `python3 /tmp/academy-plan-check.py` (temporary consistency check) and `git diff --check` passed. Verified 35 completed rows, seven unique replacements, one active task, dependency links and cycles, local document links, unchanged prior log and release record. Skipped application and live tests for documentation-only edits. Next run P16 on a synthetic DOCX and compare parsed settings with saved values.

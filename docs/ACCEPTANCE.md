@@ -42,7 +42,7 @@ Use independent expected values. Check saved XML and relationships in addition t
 - Expand and collapse five-page thumbnails. Check swipe, arrows, zoom, pan, original switch, Escape and focus return. Verify one page scroll, sticky downloads, one expandable rule list with actual outcomes, no internal panels and no APA manual.
 - On desktop and a narrow phone, verify the result, category counts and actionable review items are easy to find before download. Check keyboard access to details, comparison, request form, Undo and both downloads. Verify the title-page reminder appears once when applicable. Do not offer unreliable page links after repagination.
 
-### T02, T09 and T12 — mandatory title-page separation (P13v)
+### T02, T09 and T12 — mandatory title-page separation (P18)
 
 - Use a synthetic Polish thesis with a short, unstyled title block, a blank spacer and an introduction immediately below it. Omit the manual page break and native Title style. Verify that only the title page occupies page 1 and the introduction starts on page 2 in the exported DOCX opened in Word and the PDF preview. Repeat with an abstract, contents or ordinary text first. Verify the following text remains eligible for requested formatting.
 - Check the summary displays a specific reminder to format the title page according to institutional requirements. Preserve title text, direct formatting, layout tables, logos, numbering and headers. Verify existing manual breaks, page-break-before and next-page section breaks do not produce a blank page. Repeat after correction and Undo.

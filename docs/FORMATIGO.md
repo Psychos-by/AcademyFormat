@@ -36,7 +36,7 @@ Evidence in [result layout](../apps/web/main.tsx), [summary](../apps/web/Summary
 
 ## Before release — missing table of contents
 
-Generate an editable Word table of contents when a guide or student requests one and it is absent. Use heading levels 1–3. Preserve existing contents, avoid duplicates and explain how to refresh in Word. Check the rendered PDF page numbers. A standalone `apa7` instruction selects the verified layout subset and does not by itself request a TOC. See P13j in [the plan](PLAN.md).
+Generate an editable Word table of contents when a guide or student requests one and it is absent. Use heading levels 1–3. Preserve existing contents, avoid duplicates and explain how to refresh in Word. Check the rendered PDF page numbers. A standalone `apa7` instruction selects the verified layout subset and does not by itself request a TOC. See P19 in [the plan](PLAN.md).
 
 ## What to investigate before release
 
