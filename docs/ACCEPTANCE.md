@@ -44,6 +44,8 @@ Use independent expected values. Check saved XML and relationships in addition t
 
 ### T02, T09 and T12 — mandatory title-page separation (P18)
 
+For local P18 verification use LibreOffice Writer to compare the exported DOCX files with the PDF previews and check pagination after editing, saving and reopening copies. Repeat in desktop Word for T12 during P22.
+
 - Use a synthetic Polish thesis with a short, unstyled title block, a blank spacer and an introduction immediately below it. Omit the manual page break and native Title style. Verify that only the title page occupies page 1 and the introduction starts on page 2 in the exported DOCX opened in Word and the PDF preview. Repeat with an abstract, contents or ordinary text first. Verify the following text remains eligible for requested formatting.
 - Check the summary displays a specific reminder to format the title page according to institutional requirements. Preserve title text, direct formatting, layout tables, logos, numbering and headers. Verify existing manual breaks, page-break-before and next-page section breaks do not produce a blank page. Repeat after correction and Undo.
 - A paper beginning with a single title and body prose must not gain a separate title page or a detection notice. For an ambiguous or unsafe boundary, verify unchanged layout and an actionable manual review warning.

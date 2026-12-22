@@ -4,15 +4,14 @@ Read [agent instructions](../AGENTS.md), [scope](MVP.md), [contracts and decisio
 
 ## Current handoff
 
-Updated 2026-12-22 against `ddc01ad` plus the P18 changes below. **P18 is implemented and awaiting desktop Word verification.** The short unstyled title and introduction shared a page before the change. The Chromium downloads now have the expected DOCX properties and PDF page contents across nine cases, including correction and Undo. See D27 and the [local checks](../README.md#local-pdf-previews-on-macos).
+Updated 2026-12-22 against `0ff37fe` plus the Writer verification below. **P18 is complete locally.** Eleven synthetic downloads retained the expected pagination in LibreOffice Writer, including after edits and DOCX save and reopen. See the [local checks](../README.md#local-pdf-previews-on-macos). Desktop Word and Zotero remain part of P22. Formal release checks have not run.
 
-Next compare the eleven synthetic DOCX/PDF pairs in `artifacts/browser/title/` in desktop Word and record the Word version, fonts and pagination. Word is unavailable on this Mac. P19 is the next independent implementation task. Formal release checks have not run.
+Next start **P19** by testing an explicit request for a missing editable table of contents against existing and manual contents.
 
 ## Open tasks
 
 | ID | Task | Status | Depends on | Remaining work |
 |---|---|---|---|---|
-| P18 | Separate the title page | BLOCKED | P13q | DOCX, PDF and browser checks passed. Desktop Microsoft Word is unavailable for the required T12 pagination check. |
 | P19 | Generate a Word table of contents | TODO | P13i | Insert a missing, editable TOC only when requested. |
 | P20 | Prepare VPS deployment | TODO | P13h | Verify Docker Compose and Linux rendering from a clean setup. |
 | P21 | Audit APA coverage | BLOCKED | P13k | The full APA Publication Manual is unavailable. |
@@ -87,6 +86,7 @@ Record outcomes per case as PASS, FAIL, BLOCKED or NOT RUN. Link the candidate r
 | P13n | DONE | P13k | Normalize APA prose and native headings, infer simple headers and verify borders, scope post-heading corrections, validate manual indentation and report residual layout issues. Test synthetic DOCX and rendered output. | D21, tests/consistency.test.ts, 2026-12-20 replay |
 | R02 | DONE | P13k | Review generated Polish paper and actual APA 7 result for formatting and structural gaps. | [Audit](APA7-RESULT-AUDIT.md), 2026-12-18 log |
 | P16 | DONE | P13z | Verify informal notes, guide attribution, inferred style switches and withdrawals against live proposals and downloaded DOCX. | tests/instructions.live.test.ts, tests/analysis.test.ts, 2026-12-22 P16 log |
+| P18 | DONE | P13q | Separate leading title pages, preserve layout and check revisions in DOCX, PDF, Chromium and LibreOffice Writer. | `0ff37fe`, D27, tests/title-writer.integration.ts and 2026-12-22 logs. Desktop Word remains in P22. |
 | P17 | DONE | P13k | Verify live structure across chunks, native heading depth, chapter and prose targeting, post-heading indentation, uncertain content and follow-up reuse. | tests/structure.live.test.ts, tests/{openai,summary}.test.ts, 2026-12-22 P17 live and offline logs |
 
 ## Session log
@@ -401,3 +401,10 @@ Append a short entry for every working session. Keep the latest actionable state
 - `pnpm check` passed type checking and 234 offline tests. Focused runs caught an overly strict run-size count, PDF whitespace normalization and an unsafe punctuation-only opening. Corrected the assertions and made ambiguous openings require review. Verified title typography, logo, table, header, numbering, margins, inherited pagination, ordinary opening text, single native title and stale prior settings. `pnpm build:web` passed with existing directive warnings.
 - Native `pnpm test:api` passed the worker journey and `pnpm test:browser` passed both Chromium journeys. Checked introduction, ordinary prose, abstract, contents, manual break, page-break-before, next-page section, protected field and lone title. Compared the exact normalized text per PDF page, saved DOCX properties and visible notices. Rechecked the introduction after a correction and Undo. These full runs preceded the last offline guard for older jobs.
 - Final native `pnpm test:preview` passed five checks including table modes and title layout. `node --test --test-name-pattern=P18 tests/browser.integration.ts` passed again and saved eleven synthetic download pairs outside Git. Reviewed the changes and ran `git diff --check` and `git diff --cached --check`. Skipped the three paid opt-in tests because detection and pagination run locally with unchanged provider contracts. Unusual layouts can evade detection. Desktop Word is absent from Applications and `mdfind 'kMDItemCFBundleIdentifier == "com.microsoft.Word"'` found no installation. P18 remains BLOCKED pending comparison in Word as specified in the handoff. No formal release cases promoted.
+
+### 2026-12-22 — P18 local Writer verification
+
+- Used the requested LibreOffice Writer 26.8.3.1 for P18. Updated tests/title-writer.integration.ts, README.md, docs/ACCEPTANCE.md and docs/PLAN.md. The bundled Python UNO probe exited 137, so the test uses the installed headless Writer CLI with a temporary profile.
+- Ran `node --test tests/title-writer.integration.ts` on all eleven synthetic pairs downloaded in the P18 browser run. Page text matched with default fonts, but a stricter font assertion exposed Liberation Serif substitution for Times New Roman. Reran with the preview font directories. All page counts, normalized page text and font sets matched, including Carlito and Times New Roman regular and bold. Default font discovery can still differ outside this profile.
+- Edited prose in all temporary FODT copies and the abstract heading in one. Writer saved DOCX files and reopened them for PDF export. All edits persisted. Nine two-page results retained the title alone on page one, including adjustment and Undo. The ambiguous and single-title controls retained one page. No browser downloads were modified. No desktop Word or Zotero verification inferred from this run. T12 remains NOT RUN for P22. Next start P19.
+- `pnpm check` passed type checking and 234 offline tests. Three paid tests stayed disabled because this verification uses existing synthetic downloads. Reviewed the diff and ran `git diff --check`. The app and browser test are unchanged since the previous run.
