@@ -1,4 +1,9 @@
 import { afterEach, expect, test, vi } from "vitest"
+import { strFromU8, unzipSync } from "fflate"
+import { plan } from "@academy/core"
+import { docxCapabilities, openManuscript } from "@academy/docx"
+import { AnalysisSession } from "@academy/intelligence"
+import { fixture } from "./fixtures/docx.ts"
 import { openAIProvider } from "../packages/intelligence/src/openai.ts"
 
 const model = "test-model"
@@ -30,6 +35,38 @@ test("incompatible physical roles are preserved as unknown", async () => {
   await expect(provider.analyze({...request,blocks})).resolves.toEqual({assignments:[
     {id:"p1",role:"body"},{id:"s1",role:"unknown"},{id:"t1",role:"dataTable"},
   ]})
+})
+
+test("P17 incompatible roles leave the paragraph and table intact while another table gets APA borders", async () => {
+  const original = fixture("B")
+  const doc = await openManuscript(original)
+  const paragraph = doc.blocks[0]!.id
+  const tables = doc.blocks.filter(b=>b.kind==="table")
+  const grid = tables[0]!.id
+  const longTable = tables[2]!.id
+  const mock = vi.fn<typeof fetch>(async (_,options)=>{
+    const {blocks} = JSON.parse(JSON.parse(String(options!.body)).input) as {blocks:{id:string}[]}
+    return structureReply(blocks.map(({id})=>({
+      id, role:id===paragraph || id===longTable ? "dataTable" : id===grid ? "body" : "unknown",
+    })).reverse())
+  })
+  vi.stubGlobal("fetch",mock)
+  const {assignments,rules} = await new AnalysisSession(provider).analyze({...doc,preset:"apa7"})
+  expect(mock.mock.calls.length).toBeGreaterThan(1)
+  for (const id of [paragraph,grid]) {
+    expect(assignments).toContainEqual({id,role:"unknown"})
+    expect(rules.some(r=>r.target===id)).toBe(false)
+  }
+  const ops = plan({schemaVersion:1,documentId:doc.documentId,blocks:doc.blocks,assignments,
+    rules,capabilities:docxCapabilities,conflicts:[]})
+  const xml = (bytes:Uint8Array)=>strFromU8(unzipSync(bytes)["word/document.xml"]!)
+  const saved = xml(await doc.revise(ops))
+  const before = xml(original)
+  const tableXml = (s:string)=>s.match(/<w:tbl>.*?<\/w:tbl>/gs)!
+  expect(saved.match(/<w:p>.*?<\/w:p>/s)![0]).toBe(before.match(/<w:p>.*?<\/w:p>/s)![0])
+  expect(tableXml(saved)[0]).toBe(tableXml(before)[0])
+  expect(tableXml(before)[2]).toContain('<w:insideV w:val="single"')
+  expect(tableXml(saved)[2]).toContain('<w:insideV w:val="nil"')
 })
 
 test.each([

@@ -4,7 +4,7 @@ Read [agent instructions](../AGENTS.md), [scope](MVP.md), [contracts and decisio
 
 ## Current handoff
 
-Updated 2026-12-22 against `909a25c` plus working-tree changes. **P17 is complete.** The synthetic live test passed across two structure requests and reused the assignments on follow-up. The original live failure remains unexplained. See the P17 log below and [reproduction instructions](../README.md#local-api-and-worker).
+Updated 2026-12-22 against `dd716e5` plus the offline regression below. **P17 is complete.** The synthetic live test passed across two structure requests and reused the assignments on follow-up. Mocked incompatible roles now have saved DOCX coverage. The original live failure remains unexplained. See the P17 log below and [reproduction instructions](../README.md#local-api-and-worker).
 
 Next start **P18** by reproducing the unstyled title and introduction on a shared page. Formal release checks have not run.
 
@@ -87,7 +87,7 @@ Record outcomes per case as PASS, FAIL, BLOCKED or NOT RUN. Link the candidate r
 | P13n | DONE | P13k | Normalize APA prose and native headings, infer simple headers and verify borders, scope post-heading corrections, validate manual indentation and report residual layout issues. Test synthetic DOCX and rendered output. | D21, tests/consistency.test.ts, 2026-12-20 replay |
 | R02 | DONE | P13k | Review generated Polish paper and actual APA 7 result for formatting and structural gaps. | [Audit](APA7-RESULT-AUDIT.md), 2026-12-18 log |
 | P16 | DONE | P13z | Verify informal notes, guide attribution, inferred style switches and withdrawals against live proposals and downloaded DOCX. | tests/instructions.live.test.ts, tests/analysis.test.ts, 2026-12-22 P16 log |
-| P17 | DONE | P13k | Verify live structure across chunks, native heading depth, chapter and prose targeting, post-heading indentation, uncertain content and follow-up reuse. | tests/structure.live.test.ts, tests/{openai,summary}.test.ts, 2026-12-22 P17 log |
+| P17 | DONE | P13k | Verify live structure across chunks, native heading depth, chapter and prose targeting, post-heading indentation, uncertain content and follow-up reuse. | tests/structure.live.test.ts, tests/{openai,summary}.test.ts, 2026-12-22 P17 live and offline logs |
 
 ## Session log
 
@@ -388,3 +388,8 @@ Append a short entry for every working session. Keep the latest actionable state
 - Review found the summary omitted uncertain content. Updated apps/web/Summary.tsx and tests/summary.test.ts to report unclear top-level paragraphs and tables while excluding blank spacers, nested content and existing document warnings. The live separator remained unknown, had no rules, retained text without paragraph or run formatting and triggered the review notice in both summaries.
 - `pnpm exec vitest run tests/openai.test.ts tests/consistency.test.ts tests/contracts.test.ts` passed 69 tests and `pnpm exec vitest run tests/summary.test.ts` passed two. After correcting the shared helper import, `pnpm typecheck` and `pnpm check` passed (218 offline, three opt-in tests skipped). `pnpm build:web` passed with existing directive warnings. Native `pnpm test:browser` passed the Chromium T09 regression. Reviewed changes and ran `git diff --check` successfully.
 - The historical failure was not reproduced. Incompatible roles and malformed IDs remain covered by mocked responses only. Live classification can vary. P16's paid instruction sequences were not repeated during helper extraction. The new notices were checked through the summary calculation. No manual font, PDF layout, Word or Zotero review in P17. Release cases remain NOT RUN. Next reproduce the P18 short unstyled title immediately followed by an introduction.
+
+### 2026-12-22 — P17 offline verification of incompatible roles
+
+- Reviewed the original criteria and live evidence in `dd716e5`. Extended tests/openai.test.ts and updated docs/PLAN.md. Reversed the mocked assignment order within each chunk of fixture B and assigned incompatible roles to a paragraph and a table. Both remained unknown, received no rules and retained their exact XML. A separate data table changed its inside vertical borders from single to nil.
+- `pnpm exec vitest run tests/openai.test.ts` passed 31 tests. After strengthening the XML assertions, `pnpm check` passed type checking and 219 offline tests. Reviewed the diff and ran `git diff --check`. Skipped the three paid opt-in tests because the existing live run covers the unchanged application and the new case requires deliberately invalid role choices. No renderer, browser or desktop checks for this test-only change. The historical live failure remains unexplained. Next reproduce the P18 shared title and introduction page.
