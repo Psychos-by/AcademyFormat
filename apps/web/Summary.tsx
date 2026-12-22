@@ -9,7 +9,7 @@ export type Report = {
   stage?: string
   rules: Rule[]
   assignments: { id: string, role: string }[]
-  outline: { id: string, kind: string, parentId?:string }[]
+  outline: { id: string, kind: string, parentId?:string, text?:string }[]
   guides: { sourceId: string, filename: string }[]
   guideWarnings: { page: number }[][]
   documentWarnings: { target: string, reason: string }[]
@@ -76,6 +76,15 @@ function reviewItems(report:Report) {
   }
   for (const w of report.documentWarnings) {
     if (w.reason!=="toc-refresh-required") record(w.target,label(w.reason))
+  }
+  for (const {id,role} of report.assignments) {
+    if (role!=="unknown" || warned.has(id)) continue
+    const block = outline.get(id)
+    if (!block || block.parentId) continue
+    if (block.kind==="paragraph" && block.text?.trim())
+      record(id,"Check paragraph formatting in Word. We skipped paragraphs whose purpose was unclear.")
+    if (block.kind==="table")
+      record(id,"Check table formatting in Word. We skipped tables whose purpose was unclear.")
   }
   for (const s of report.skipped) {
     // Paragraphs in table cells are intentionally excluded from the prose pass.

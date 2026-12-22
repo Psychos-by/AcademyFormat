@@ -4,15 +4,14 @@ Read [agent instructions](../AGENTS.md), [scope](MVP.md), [contracts and decisio
 
 ## Current handoff
 
-Updated 2026-12-22 against `122f155` plus working-tree changes. **P16 is complete.** Both synthetic live instruction sequences passed with gpt-6-luna. See the P16 log below and [reproduction instructions](../README.md#local-api-and-worker).
+Updated 2026-12-22 against `909a25c` plus working-tree changes. **P17 is complete.** The synthetic live test passed across two structure requests and reused the assignments on follow-up. The original live failure remains unexplained. See the P17 log below and [reproduction instructions](../README.md#local-api-and-worker).
 
-Next start **P17** with a synthetic manuscript spanning multiple structure chunks. Check heading depth, main chapters, post-heading prose and reuse on follow-up. P18 remains the next implementation feature. Formal release checks have not run.
+Next start **P18** by reproducing the unstyled title and introduction on a shared page. Formal release checks have not run.
 
 ## Open tasks
 
 | ID | Task | Status | Depends on | Remaining work |
 |---|---|---|---|---|
-| P17 | Verify live document classification | TODO | P13k | Verify which blocks receive rules and how the app handles incompatible roles. |
 | P18 | Separate the title page | TODO | P13q | Detect an unstyled title and start the next content on a fresh page. |
 | P19 | Generate a Word table of contents | TODO | P13i | Insert a missing, editable TOC only when requested. |
 | P20 | Prepare VPS deployment | TODO | P13h | Verify Docker Compose and Linux rendering from a clean setup. |
@@ -21,7 +20,6 @@ Next start **P17** with a synthetic manuscript spanning multiple structure chunk
 
 ### Completion criteria
 
-- **P17 · Structure (T02, T07).** D20 and `tests/openai.test.ts` cover incompatible roles and invalid block IDs offline. The original live failure remains unexplained. Run a synthetic live retry with headings and multiple sections across chunks. Check prose, main chapters, heading levels and the first paragraph after a heading. Verify uncertain content stays untouched and follow-ups reuse the structure. Record any remaining coverage gaps.
 - **P18 · Title page (F04, T02, T09, T12).** Reproduce the 2026-12-20 failure with a short unstyled title followed by an introduction. Preserve title content and typography, allow page setup and display the reminder. Check missing, existing and ambiguous boundaries in DOCX, PDF and the browser. Avoid duplicate breaks. Required before release.
 - **P19 · Contents (T05, T12).** Use heading levels 1–3 for an explicit note or guide request. Preserve existing and manual contents, warn on ambiguity and prevent duplicates. Validate the field, verify PDF page numbers and refresh in Word.
 - **P20 · Deployment (T01–T11, T13).** Document startup, limits, isolation, expiry, provider disclosure and error handling. Verify Linux fonts and rendering, build failure fixture E and link automated clean-run evidence.
@@ -89,6 +87,7 @@ Record outcomes per case as PASS, FAIL, BLOCKED or NOT RUN. Link the candidate r
 | P13n | DONE | P13k | Normalize APA prose and native headings, infer simple headers and verify borders, scope post-heading corrections, validate manual indentation and report residual layout issues. Test synthetic DOCX and rendered output. | D21, tests/consistency.test.ts, 2026-12-20 replay |
 | R02 | DONE | P13k | Review generated Polish paper and actual APA 7 result for formatting and structural gaps. | [Audit](APA7-RESULT-AUDIT.md), 2026-12-18 log |
 | P16 | DONE | P13z | Verify informal notes, guide attribution, inferred style switches and withdrawals against live proposals and downloaded DOCX. | tests/instructions.live.test.ts, tests/analysis.test.ts, 2026-12-22 P16 log |
+| P17 | DONE | P13k | Verify live structure across chunks, native heading depth, chapter and prose targeting, post-heading indentation, uncertain content and follow-up reuse. | tests/structure.live.test.ts, tests/{openai,summary}.test.ts, 2026-12-22 P17 log |
 
 ## Session log
 
@@ -380,3 +379,12 @@ Append a short entry for every working session. Keep the latest actionable state
 - With no selected preset, “use APA7 formatting, justified text, headers 14pt” produced APA 7, explicit headings/fontSizePt 14 and prose/alignment justify. Both headings saved as 28 half-points and both paragraphs as w:jc=both. “use MLA instead of APA” dropped APA defaults and metadata, kept both edits and triggered the inferred-style notice. A separate TXT guide requesting MLA with a note supplying the overrides produced guide-attributed defaults and the same explicit values.
 - Both paths restored 16 and 17 pt headings, retained justification, switched back to APA without inferred rules or notice, then restored 11 and 10 pt prose. Clearing the style preserved justification. Removing that last rule returned the exact original bytes. The protected 20 pt title retained its size and alignment. No requested edit was unsupported. Inferred settings can vary and require review.
 - No visual browser, font fidelity, desktop Word or Zotero checks in this instruction test. Full T06, T07 and T09 release outcomes remain NOT RUN. Next run P17 across a structure chunk boundary.
+
+### 2026-12-22 — P17 live structure verification
+
+- Tested `909a25c` plus working-tree changes on macOS 27.2.1, Node 25.9.0, pnpm 10.33.1, Vitest 5.1.2, PostgreSQL 18.4 and LibreOffice 26.8.3.1 with gpt-6-luna and APA 7 v5 (Times New Roman). Added tests/structure.live.test.ts, shared the isolated worker and download setup in tests/fixtures/live.ts with tests/instructions.live.test.ts and updated README.md and docs/PLAN.md.
+- `ACADEMY_LIVE_P17=1 node --env-file=.env.local node_modules/vitest/vitest.mjs run tests/structure.live.test.ts` outside the sandbox first failed in formatting. A temporary offline preflight with `pnpm exec vitest run tests/structure.live.test.ts` reproduced unresolved style inheritance. Defined the fixture's missing Heading2 style and reran the live command successfully in 26 seconds. No change to formatting safeguards.
+- The synthetic Polish manuscript spanned two structure calls. Block 64 was a subsection heading and 65 its first paragraph. Checked both downloaded DOCX files for all seven native headings through level three despite conflicting styles, flowing numbered chapters and 71 prose paragraphs. The first revision justified all prose. The follow-up aligned only main chapter prose right, retaining justification in the introduction, conclusions and appendix. Seven first paragraphs lost their 720-twip indent, including one after an empty spacer. Assignments matched exactly and no additional structure request ran.
+- Review found the summary omitted uncertain content. Updated apps/web/Summary.tsx and tests/summary.test.ts to report unclear top-level paragraphs and tables while excluding blank spacers, nested content and existing document warnings. The live separator remained unknown, had no rules, retained text without paragraph or run formatting and triggered the review notice in both summaries.
+- `pnpm exec vitest run tests/openai.test.ts tests/consistency.test.ts tests/contracts.test.ts` passed 69 tests and `pnpm exec vitest run tests/summary.test.ts` passed two. After correcting the shared helper import, `pnpm typecheck` and `pnpm check` passed (218 offline, three opt-in tests skipped). `pnpm build:web` passed with existing directive warnings. Native `pnpm test:browser` passed the Chromium T09 regression. Reviewed changes and ran `git diff --check` successfully.
+- The historical failure was not reproduced. Incompatible roles and malformed IDs remain covered by mocked responses only. Live classification can vary. P16's paid instruction sequences were not repeated during helper extraction. The new notices were checked through the summary calculation. No manual font, PDF layout, Word or Zotero review in P17. Release cases remain NOT RUN. Next reproduce the P18 short unstyled title immediately followed by an introduction.

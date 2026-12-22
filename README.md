@@ -137,6 +137,12 @@ ACADEMY_LIVE_P16=1 node --env-file=.env.local node_modules/vitest/vitest.mjs run
 
 This opt-in test sends synthetic inputs to OpenAI and incurs API charges. It runs two independent sessions in disposable databases, checks the summary and inspects downloaded DOCX files after each request. No running server is needed. Leave `ACADEMY_LIVE_P16` unset for ordinary offline tests.
 
+To repeat P17 with the same prerequisites, run the following separately. It sends a synthetic Polish manuscript to OpenAI in two structure requests and checks downloaded Word formatting before and after a scoped correction. It uses a disposable database and incurs API charges. Leave `ACADEMY_LIVE_P17` unset for offline tests.
+
+```sh
+ACADEMY_LIVE_P17=1 node --env-file=.env.local node_modules/vitest/vitest.mjs run tests/structure.live.test.ts
+```
+
 If OpenAI analysis fails, keep the session open. Check the [API billing balance](https://platform.openai.com/settings/organization/billing/overview) for exhausted credits or the applicable organization, project or key limit for spending errors. Wait for temporary rate limits to clear. See [OpenAI error codes](https://developers.openai.com/api/docs/guides/error-codes). After resolving the issue, use **Retry** on the same job. Each revision has three attempts total. Live retries can incur charges.
 
 Run `pnpm test:api` for the HTTP integration test with native PostgreSQL tools and LibreOffice. It creates a separate temporary cluster, uses loopback HTTP and synthetic fixtures, and requires no API key or running database. See [API usage and checks](docs/evidence/P13a.md).

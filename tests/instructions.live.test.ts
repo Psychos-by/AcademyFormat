@@ -2,15 +2,9 @@ import { test } from "vitest"
 import { results, type Report } from "../apps/web/Summary.tsx"
 import type { Rule } from "@academy/core"
 import assert from "node:assert/strict"
-import { randomUUID } from "node:crypto"
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate"
-import { DOMParser } from "@xmldom/xmldom"
-import { createApi, workOnce } from "@academy/server"
-import { policyFor } from "../packages/server/src/pricing.ts"
-import { openAIProvider } from "@academy/intelligence"
-import { Store } from "@academy/persistence"
+import { livePaper } from "./fixtures/live.ts"
 import { fixture } from "./fixtures/docx.ts"
-import { temporaryPostgres } from "./fixtures/postgres.ts"
 
 function syntheticPaper() {
   const files = unzipSync(fixture("B"))
@@ -34,41 +28,10 @@ type LiveReport = Report & { standard?:{id:string}, templates:Rule[], inferred:R
 
 const live = test.skipIf(process.env.ACADEMY_LIVE_P16 !== "1")
 for (const guide of [false,true]) live(guide ? "MLA guide" : "APA note",{timeout:300_000},async t=>{
-  assert.equal(process.env.ACADEMY_PROVIDER,"openai")
-  const model = process.env.OPENAI_MODEL!
-  const provider = openAIProvider({model,apiKey:process.env.OPENAI_API_KEY!})
-  const policy = policyFor(model,process.env)
-  const db = temporaryPostgres()
-  const store = new Store(db.config,db.root)
-  const app = createApi(store,"openai")
-  t.onTestFinished(async()=>{ await app.close(); await store.close(); db.stop() })
-  await store.migrate()
-  const token = (await app.inject({method:"POST",url:"/api/sessions",payload:{}})).json().token
-  const headers = {authorization:"Bearer "+token}
-  async function upload(path:string,name:string,data:Uint8Array) {
-    const response = await app.inject({method:"POST",url:"/api/"+path,payload:Buffer.from(data),
-      headers:{...headers,"content-type":"application/octet-stream","x-filename":name}})
-    assert.equal(response.statusCode,201)
-    return response.json().id
-  }
   const original = syntheticPaper()
-  await upload("manuscript","paper.docx",original)
-  const guides = guide ? [await upload("guides","guide.txt",strToU8("Use MLA formatting."))] : []
-  let currentId:string|undefined
+  const {revise:submit,guides,model} = await livePaper(t,original,guide ? strToU8("Use MLA formatting.") : undefined)
   async function revise(notes:string) {
-    const submitted = await app.inject({method:"POST",url:"/api/revisions",headers,
-      payload:{requestId:randomUUID(),notes,...(currentId ? {currentId} : {guides})}})
-    assert.equal(submitted.statusCode,202)
-    currentId = submitted.json().id
-    const url = "/api/revisions/"+currentId
-    await workOnce(store,provider,undefined,policy)
-    const {state,report} = (await app.inject({url,headers})).json()
-    assert.equal(state,"READY",report.stage+" "+report.error)
-    const download = await app.inject({url:url+"/download",headers})
-    assert.equal(download.statusCode,200)
-    const xml = strFromU8(unzipSync(download.rawPayload)["word/document.xml"]!)
-    const doc = new DOMParser().parseFromString(xml,"application/xml")
-    const paragraphs = Array.from(doc.getElementsByTagName("w:p"))
+    const {report,paragraphs,bytes} = await submit(notes)
     const values = (tag:string)=>paragraphs.map(p=>p.getElementsByTagName("w:"+tag)[0]?.getAttribute("w:val"))
     const sizes = values("sz"), alignment = values("jc")
     assert.equal(sizes[0],"40")
@@ -78,7 +41,7 @@ for (const guide of [false,true]) live(guide ? "MLA guide" : "APA note",{timeout
     const sources = [...new Set(parsed.rules.filter(r=>r.source.kind==="preset").map(r=>r.source.sourceId))]
     console.log(model,notes,"defaults",sources,"warnings",parsed.warnings.map(w=>w.reason))
     return {report:parsed,notice,sources,headings:[sizes[2],sizes[4]],prose:[sizes[3],sizes[5]],
-      alignment:[alignment[3],alignment[5]],bytes:download.rawPayload}
+      alignment:[alignment[3],alignment[5]],bytes}
   }
 
   const initial = await revise(guide ? "justified text, headers 14pt" : "use APA7 formatting, justified text, headers 14pt")
