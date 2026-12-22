@@ -120,7 +120,7 @@ function inventory(pkg: Awaited<ReturnType<typeof readPackage>>) {
   const body = pkg.body.getElementsByTagNameNS(W,"body")[0]!
   const children = Array.from(body.childNodes).filter((child): child is Element => child.nodeType === 1)
   // Page breaks delimit title text protection. Only real section boundaries
-  // delimit page geometry, so a shared title/body section must stay intact.
+  // delimit page geometry. Keep the title flag for numbering checks.
   let start = 0
   let sectionStart = 0
   let sharedTitle = false

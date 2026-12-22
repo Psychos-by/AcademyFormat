@@ -158,8 +158,10 @@ test("T02 section proposals retain role scope and cannot write layout onto body 
   const m = await openManuscript(layoutFixture())
   const session = new AnalysisSession(provider)
   const result = await session.analyze({...m,requirements:[{...note,text:"section"}]})
-  expect(result.rules).toMatchObject([{feature:"marginTopMm",value:20,
-    target:m.blocks.find(b=>b.kind==="section"&&!b.protected)!.id}])
+  expect(result.rules).toHaveLength(2)
+  for (const section of m.blocks.filter(b=>b.kind==="section")) {
+    expect(result.rules).toContainEqual(expect.objectContaining({target:section.id,feature:"marginTopMm",value:20}))
+  }
   await expect(session.analyze({...m,requirements:[{...note,text:"body"}]})).rejects.toThrow()
 })
 

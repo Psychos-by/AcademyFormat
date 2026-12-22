@@ -65,3 +65,7 @@ All T01–T13 must pass on the release candidate with linked evidence, including
 ### T07 and T09 — Style inference and rule removal
 
 Use a synthetic guide requesting MLA and a note requesting 14 pt headers. Check source attribution, explicit precedence, inferred settings and the review notice. Switch from APA to MLA and back. Verify superseded defaults and stale standard metadata disappear, custom rules survive and protected blocks stay untouched. Restore original prose font sizes, then clear the style. With no remaining rules compare the download hash to the original. Reject invented IDs, invalid target-feature pairs and invalid sizes. Repeat with live synthetic requests before release.
+
+### T02, T05 and T07 — Page setup on title sections
+
+Exercise native and role-assigned titles in shared and separate sections. Check all four preset margins, guide page setup and two consecutive Polish note requests for 35 mm left and 40 mm right. Verify saved DOCX values, other margins, title paragraphs, fields, layout tables, section boundaries and the page setup comparison. Preserve pre-existing landscape exceptions. Allow TOC refresh and hidden first-page numbering while rejecting visible numbering on protected titles. Check reflow in the preview and desktop Word.

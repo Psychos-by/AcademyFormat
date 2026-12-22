@@ -7,12 +7,12 @@ Read [agent instructions](../AGENTS.md), [scope](MVP.md), [contracts and decisio
 | Field | Current value |
 |---|---|
 | Last update | 2026-12-22 |
-| Phase | P13aa implemented locally with offline and native API evidence. Live interpretation and P13m remain ACTIVE. P13v is mandatory before release. P13j and P14 are ready. |
+| Phase | P13ab page setup on title sections verified locally. Live interpretation and P13m remain ACTIVE. P13v is mandatory before release. P13j and P14 are ready. |
 | Resume at | Run synthetic live requests for “use APA7 formatting, justified text, headers 14pt”, “use MLA instead of APA”, then restore original heading sizes. Check P13m prose, mainText, headings and afterHeading. |
 | Next technical decision | Confirm v10 interpretation and coverage. Then define safe title-page boundary evidence for P13v. |
-| Last verification | P13aa passed 215 offline tests, web build and synthetic API round trip. Formal release checks remain NOT RUN. |
+| Last verification | P13ab passed 216 offline tests, API downloads and preview tests. Formal release checks remain NOT RUN. |
 | Blockers | No implementation blocker. Live model output unverified. Full APA Publication Manual unavailable for P13l. Word, Zotero and Linux font fidelity remain unverified. |
-| Working tree | P13aa local changes after 9ef8db0. Restart API/worker for v10 and reload client. Existing revisions are unchanged. |
+| Working tree | P13ab local changes after c413f31. Restart API/worker. Reapply previously skipped margins in a new request. Existing revisions are unchanged. |
 
 ## How to track work
 
@@ -53,6 +53,7 @@ Use TODO, ACTIVE, BLOCKED or DONE. A TODO row is ready when all dependencies are
 | P13y | DONE | P13x | Plain-language check outcomes and green Fixed markers on corrected rows at both widths. | T09 browser assertions, 2026-12-21 log |
 | P13z | DONE | P13y | Group informational outcomes, number exported revisions, strengthen preview-only domain watermark. | T09 and P13z architecture note, 2026-12-21 log |
 | P13aa | ACTIVE | P13z | Infer named styles, resolve informal headings and support scoped rule removal across revisions. | 2026-12-22 log, tests/{analysis,openai,summary}.test.ts and tests/api.integration.ts. Live phrasing pending. |
+| P13ab | DONE | P13z | Allow section page setup through title protection from standards, guides and notes while preserving title content. | 2026-12-22 log, tests/layout.test.ts, API and preview integration |
 | P13v | TODO | P13q | Mandatory before release. Detect a title page even without styles or a break, protect its contents, start the next content on a fresh page and show a manual formatting reminder. Verify missing, existing and ambiguous boundaries in DOCX, PDF and the browser. | F04, T02, T09, T12. Failure reproduced 2026-12-20. |
 | P13q | DONE | P13p | Separate section context from block roles, reconcile heading depth and apply grouped formatting with scoped exceptions. | D24, tests/consistency.test.ts, 2026-12-20 log |
 | P13p | DONE | P13o | Correct standalone section labels and remove redundant subsection page breaks with preservation checks. | D23, tests/consistency.test.ts, 2026-12-20 replay |
@@ -351,3 +352,9 @@ Append a short entry for every working session. Keep the latest actionable state
 - Updated packages/intelligence/src/{analysis,openai}.ts, packages/instructions/src/resolve.ts, packages/server/src/worker.ts, apps/web/Summary.tsx, tests/{analysis,openai,summary}.test.ts, tests/api.integration.ts, README.md and docs/{PLAN,MVP,ACCEPTANCE,ARCHITECTURE}.md. Added informal heading guidance, validated noncatalog defaults, scoped withdrawals, clear-standard, bounded context and a persistent review notice.
 - `pnpm check` passed typecheck and 215 offline tests. `pnpm test:api` passed the synthetic worker, PostgreSQL and LibreOffice journey including APA replacement, preserved explicit settings, removal-only revisions and a byte-identical download after clearing the remaining defaults. `pnpm build:web` passed with Lucide directive warnings. `git diff --check` passed.
 - No paid live call or private manuscript replay. Mock results verify processing only. Inferred settings can be incomplete or inaccurate. Whole compound rules are removed together. Browser and desktop Word checks deferred to release, with summary labels and notices tested offline. Next run the synthetic live sequence in the handoff.
+
+### 2026-12-22 — P13ab page setup on title sections
+
+- Updated packages/core/src/contracts.ts, packages/docx/src/inspect.ts, tests/{academic,analysis,layout}.test.ts, tests/{api,preview}.integration.ts and docs/{PLAN,MVP,ACCEPTANCE,ARCHITECTURE}.md. Share a setting-specific title exemption across rule expansion, planning and execution. Preserve landscape exceptions and visible first-page number restrictions.
+- `pnpm check` passed typecheck and 216 offline tests. `pnpm test:api` passed with a synthetic title, four preset margins and sequential parsed 35 mm left and 40 mm right requests verified in downloaded DOCX. `pnpm test:preview` passed all five tests including table modes. Added PDF sheet measurement and reran `node --test --test-name-pattern="T02 isolated title" tests/preview.integration.ts` successfully. All three pages were A4. `git diff --check` passed.
+- Page setup may reflow titles. No private manuscript processing or live calls for this deterministic rule change. No browser or desktop Word run, client unchanged and Word verification remains in P15. Next verify P13aa and P13m with synthetic live examples, then exercise title separation for P13v.

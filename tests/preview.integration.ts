@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process"
 import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises"
 import { createServer } from "node:net"
 import { openManuscript } from "@academy/docx"
+import { PDFDocument } from "pdf-lib"
 import { Operation } from "@academy/core"
 import { prepareRevision, publishRevision } from "@academy/preview"
 import { profile } from "../packages/preview/src/convert.ts"
@@ -99,4 +100,8 @@ test("T02 isolated title section, body and chapter start",async () => {
   await writeFile(dir+"/layout-formatted.docx",formatted.document)
   assert.equal(original.pages,2)
   assert.equal(formatted.pages,3)
+  for (const page of (await PDFDocument.load(formatted.preview)).getPages()) {
+    const {width,height} = page.getSize()
+    assert.deepEqual([width,height].map(points=>Math.round(points*25.4/72)),[210,297])
+  }
 })

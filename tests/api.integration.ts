@@ -198,6 +198,7 @@ test("P13a native API and worker", async t=>{
   await workOnce(store,provider)
   const baseResult = await get(b,selected)
   assert.equal(baseResult.report.standard.id,"apa7")
+  assert.equal(baseResult.report.rules.filter((r:{feature:string})=>r.feature.startsWith("margin")).length,4)
   const sectionSize = (result:typeof ready,section:string)=>result.report.rules.find((r:{feature:string,target:string})=>
     r.feature==="fontSizePt" && result.report.assignments.some((a:{id:string,role:string})=>a.id===r.target && a.role===section))
   assert.equal(sectionSize(baseResult,"introduction").value,14)
@@ -232,6 +233,20 @@ test("P13a native API and worker", async t=>{
   assert.equal(original.state,"READY")
   assert.deepEqual(original.report.rules,[])
   assert.equal(sha(await request(b,cleared+"/download",200)),baseResult.report.originalHash)
+  // Replay the parsed Polish requests against a single shared title/body section.
+  let current = original.id
+  for (const [notes,feature,value] of [
+    ["zrob lewy marginez 3.5","marginLeftMm",35],["prawy marginez 4cm","marginRightMm",40],
+  ] as const) {
+    const job = await submit(b,{currentId:current,notes})
+    await workOnce(store,new FakeProvider(()=>({warnings:[],proposals:[{id:"s1",target:"section",feature,value}]})))
+    const result = await get(b,job)
+    assert.equal(result.state,"READY")
+    const xml = strFromU8(unzipSync(await request(b,job+"/download",200))["word/document.xml"]!)
+    assert.match(xml,/<w:pgMar [^>]*w:left="1984"/)
+    if (feature==="marginRightMm") assert.match(xml,/<w:pgMar [^>]*w:right="2268"/)
+    current = result.id
+  }
   await request(b,"session",204)
 
   for (const [id,pattern] of [["A",/<w:p>.*?<\/w:p>/],["C",/<w:instrText[^>]*>.*?<\/w:instrText>/],

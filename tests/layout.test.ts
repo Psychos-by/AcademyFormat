@@ -22,10 +22,12 @@ test("T02 A native levels, direct and inherited settings, title protection and r
   const saved = inspect(output)
   const section = manuscript.blocks.filter(b => b.kind === "section")
   expect(section.map(b => b.protected)).toEqual([true,false])
-  expect(skipped).toHaveLength(8)
-  expect(skipped.every(item => item.target === section[0]!.id)).toBe(true)
+  expect(skipped).toEqual([])
   const [title,body] = Array.from(saved.doc.getElementsByTagName("w:sectPr"))
-  expect(title!.toString()).toBe(original.doc.getElementsByTagName("w:sectPr")[0]!.toString())
+  expect(attr(title!,"type")).toBe("nextPage")
+  for (const tag of ["pgSz","pgMar"]) {
+    expect(title!.getElementsByTagName("w:"+tag)[0]!.toString()).toBe(body!.getElementsByTagName("w:"+tag)[0]!.toString())
+  }
   expect(["w","h"].map(k => attr(body!,"pgSz",k))).toEqual(["11906","16838"])
   expect(["left","right","top","bottom","header","footer","gutter"].map(k => attr(body!,"pgMar",k)))
     .toEqual(["1701","1134","1417","1417","720","720","0"])
@@ -33,7 +35,7 @@ test("T02 A native levels, direct and inherited settings, title protection and r
   const find = (prefix:string) => paragraphs.find(p => p.textContent?.startsWith(prefix))!
   const originalParagraphs = Array.from(original.doc.getElementsByTagName("w:p"))
   for (const [i,p] of paragraphs.entries()) {
-    if (i<3 || p.getElementsByTagName("w:fldChar").length || p.textContent?.startsWith("Źródło"))
+    if ((i<3 && !p.getElementsByTagName("w:sectPr").length) || p.getElementsByTagName("w:fldChar").length || p.textContent?.startsWith("Źródło"))
       expect(p.toString()).toBe(originalParagraphs[i]!.toString())
   }
   for (const [index,name] of ["Wstęp","1. Metoda","1.1. Dane"].entries()) {
@@ -68,13 +70,13 @@ test("T02 A native levels, direct and inherited settings, title protection and r
   expect((await openManuscript(output)).blocks.filter(b=>b.kind==="section")).toHaveLength(2)
 })
 
-test("T02 shared title geometry, protected fields, table paragraphs and unknowns stay locked",async () => {
+test("T02 visible title numbering, protected fields, table paragraphs and unknowns stay locked",async () => {
   for (const id of ["A","B"] as const) {
     const m = await openManuscript(fixture(id))
     const section = m.blocks.find(b => b.kind === "section")!
     expect(section.protected).toBe(true)
     const protectedP = m.details.find(d => d.fields || d.position)!
-    for (const rule of [setRule(section.id,"marginLeftMm",20),setRule(protectedP.id,"bold",false)]) {
+    for (const rule of [setRule(section.id,"pageNumbering",{alignment:"center",fontFamily:"Arial",fontSizePt:11,hideFirst:false}),setRule(protectedP.id,"bold",false)]) {
       await expect(m.revise([Operation.parse({type:"applyProperty",documentId:m.documentId,rule})])).rejects.toThrow()
     }
   }
@@ -138,7 +140,7 @@ test("T02 heading conversion refuses inherited numbering changes",async () => {
     .rejects.toThrow("inherited numbering")
 })
 
-test("T02 role-confirmed title locks geometry even without a native Title style",async () => {
+test("T02 role-confirmed title allows page setup even without a native Title style",async () => {
   const parts = unzipSync(layoutFixture())
   const path = "word/document.xml"
   parts[path] = strToU8(strFromU8(parts[path]!).replace('w:val="Title"','w:val="Normal"'))
@@ -147,8 +149,43 @@ test("T02 role-confirmed title locks geometry even without a native Title style"
     m.details[i]!.text==="Akademia Badawcza" ? "titlePage" : "unknown"}))
   const target = m.blocks.find(b=>b.kind==="section")!.id
   const {rules,skipped} = expandRoleRules([setRule("section","paperSize","A4")],m.blocks,assignments)
-  expect(skipped[0]?.target).toBe(target)
-  expect(rules).toHaveLength(1)
-  expect(() => plan({schemaVersion:1,documentId:m.documentId,blocks:m.blocks,assignments,
-    rules:[setRule(target,"gutterMm",0)],conflicts:[],capabilities:docxCapabilities})).toThrow("protected section")
+  expect(skipped).toEqual([])
+  expect(rules).toHaveLength(2)
+  const data = {schemaVersion:1,documentId:m.documentId,blocks:m.blocks,assignments,
+    conflicts:[],capabilities:docxCapabilities}
+  expect(plan({...data,rules})).toHaveLength(2)
+  const rotated = plan({...data,rules:[setRule(target,"orientation","landscape")]})
+  const saved = inspect(await m.revise(rotated))
+  const sections = saved.doc.getElementsByTagName("w:sectPr")
+  expect(attr(sections[0]!,"pgSz","orient")).toBe("landscape")
+  expect(sections).toHaveLength(1) // The untouched final section remains implicit.
+  expect(() => plan({...data,rules:[setRule(target,"pageNumbering",
+    {alignment:"center",fontFamily:"Arial",fontSizePt:11,hideFirst:false})]})).toThrow("protected section")
+})
+
+test("T02 shared unstyled title allows page setup and preserves title text and unrelated settings",async()=>{
+  const parts = unzipSync(fixture("A"))
+  const path = "word/document.xml"
+  parts[path] = strToU8(strFromU8(parts[path]!).replace('w:val="Title"','w:val="Normal"')
+    .replace("</w:body>",'<w:sectPr><w:pgSz w:w="12240" w:h="15840"/>' +
+      '<w:pgMar w:left="1440" w:right="1440" w:top="1500" w:bottom="1350" w:header="700" w:footer="710" w:gutter="50"/></w:sectPr></w:body>'))
+  const original = zipSync(parts)
+  const m = await openManuscript(original)
+  const assignments = m.blocks.map(({id,kind},i)=>({id,role:kind==="section" ? "section" : i===0 ? "titlePage" : "unknown"}))
+  const {rules,skipped} = expandRoleRules([
+    {ruleId:"left",source:{kind:"note",sourceId:"request",line:1},target:"section",feature:"marginLeftMm",value:35},
+    {ruleId:"right",source:{kind:"guide",sourceId:"guide",blockId:"p1"},target:"section",feature:"marginRightMm",value:40},
+    setRule("titlePage","bold",false),
+  ],m.blocks,assignments)
+  expect(skipped).toMatchObject([{target:m.blocks[0]!.id,reason:"protected"}])
+  const ops = plan({schemaVersion:1,documentId:m.documentId,blocks:m.blocks,assignments,rules,
+    conflicts:[],capabilities:docxCapabilities})
+  const output = await m.revise(ops)
+  const doc = inspect(output).doc
+  expect(doc.getElementsByTagName("w:sectPr")).toHaveLength(1)
+  expect(doc.getElementsByTagName("w:p")[0]!.toString()).toBe(inspect(original).doc.getElementsByTagName("w:p")[0]!.toString())
+  expect(["left","right","top","bottom","header","footer","gutter"].map(k=>attr(doc.documentElement!,"pgMar",k)))
+    .toEqual(["1984","2268","1500","1350","700","710","50"])
+  const comparison = await m.compare(output,ops,assignments)
+  expect(comparison.items).toMatchObject([{category:"pageSetup",changes:[{feature:"marginLeftMm"},{feature:"marginRightMm"}]}])
 })

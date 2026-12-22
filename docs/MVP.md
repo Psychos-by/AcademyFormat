@@ -46,7 +46,7 @@ Each later request overrides earlier requirements only where the same targets an
 
 | ID | Area | Behavior |
 |---|---|---|
-| F01 | Page | Paper size, margins, orientation, gutter, header/footer distances. Preserve existing landscape exceptions unless explicitly targeted. |
+| F01 | Page | Paper size, margins, orientation, gutter, header/footer distances. Apply these settings to sections containing titles too, whether requested by preset, inferred style, guide or note. Preserve existing landscape exceptions unless explicitly targeted. |
 | F02 | Characters | Font family, size, color, bold, italic and underline by role. Preserve inline emphasis, links, superscripts and subscripts unless specifically targeted. Handle direct formatting overriding styles. |
 | F03 | Paragraphs | Alignment, first-line/hanging and side indents, line spacing, space before/after, widow/orphan, keep together, keep with next and page break before. |
 | F04 | Structure | Detect title page, abstract, keywords, contents, introduction, headings 1–3, body, quotes, lists, captions, bibliography, conclusions and appendices. Use native heading styles, optional new chapter pages and preserve existing numbering. Leave unknown blocks untouched and retain their classification internally. |
@@ -58,7 +58,7 @@ Each later request overrides earlier requirements only where the same targets an
 
 ### F04 — mandatory title-page separation
 
-Detect a leading title page even when it consists of only a few unstyled lines with no explicit break. Consider the institution, author, thesis title, supervisor, place and year together with the start of the next section. A single heading alone is insufficient evidence. Preserve title-page content, formatting, images and layout tables. Leave title-page design to the student.
+Detect a leading title page even when it consists of only a few unstyled lines with no explicit break. Consider the institution, author, thesis title, supervisor, place and year together with the start of the next section. A single heading alone is insufficient evidence. Preserve title-page content, paragraph and character formatting, images and layout tables. Page setup may reflow the title. Do not introduce visible first-page numbering. Leave title-page design to the student.
 
 Start the first following content on a fresh page in both the editable DOCX and the preview, whether it is an abstract, contents, introduction or other opening text. Respect existing page and section boundaries. Avoid duplicate breaks and blank pages across revisions. Show a visible reminder in the formatting summary whenever a title page is detected, including when it was already separated. Suggested wording is “Title page detected. Please check and format it in Word according to your institution’s requirements.”
 

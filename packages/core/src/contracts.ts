@@ -86,14 +86,18 @@ export const CompoundPatch = z.discriminatedUnion("feature",[
   z.strictObject({feature:z.literal("pageNumbering"),value:numbering.partial().refine(nonempty)}),
   z.strictObject({feature:z.literal("tableBorders"),value:borders.partial().refine(nonempty)}),
 ])
-const sectionProperties = [
-  property("pageNumbering", numbering),
-  property("refreshToc", z.boolean()),
+const pageLayoutProperties = [
   property("paperSize", z.enum(["A4","A5","Letter","Legal"])),
   property("orientation", z.enum(["portrait","landscape"])),
   property("marginTopMm", mm), property("marginBottomMm", mm),
   property("marginLeftMm", mm), property("marginRightMm", mm),
   property("headerDistanceMm", mm), property("footerDistanceMm", mm), property("gutterMm", mm),
+] as const
+const pageLayoutFeatures = new Set<string>(pageLayoutProperties.map(p => p.shape.feature.value))
+const sectionProperties = [
+  property("pageNumbering", numbering),
+  property("refreshToc", z.boolean()),
+  ...pageLayoutProperties,
 ] as const
 export const sectionFeatures = new Set<string>(sectionProperties.map(p => p.shape.feature.value))
 
@@ -125,7 +129,10 @@ export const Rule = z.discriminatedUnion("feature", [
 ])
 export type Rule = z.infer<typeof Rule>
 export const captionRoles = new Set<string>(["caption","figureCaption","tableCaption"])
-export const safeTitleSetting = (rule:Rule) => rule.feature === "refreshToc" ||
+// Shared by scope expansion, the planner and the DOCX adapter. A title
+// protects its content, but page layout belongs to the whole Word section.
+export const safeTitleSetting = (rule:Rule) => pageLayoutFeatures.has(rule.feature) ||
+  rule.feature === "refreshToc" ||
   (rule.feature === "pageNumbering" && rule.value.hideFirst)
 export const Feature = z.enum(Rule.options.map(option => option.shape.feature.value))
 export const Capabilities = z.partialRecord(Feature, z.boolean())

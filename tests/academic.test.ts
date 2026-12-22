@@ -91,9 +91,9 @@ test("T05 title protection permits hidden numbering and TOC refresh but no visib
   const expand = (hideFirst:boolean) => expandRoleRules(scope("section",{
     pageNumbering:{...pageNumbering,hideFirst},refreshToc:true,marginTopMm:21,
   }),m.blocks,assignments)
-  expect(expand(false).rules.map(r=>r.feature)).toEqual(["refreshToc"])
+  expect(expand(false).rules.map(r=>r.feature)).toEqual(["refreshToc","marginTopMm"])
   const rules = expand(true).rules
-  expect(rules.map(r=>r.feature)).toEqual(["pageNumbering","refreshToc"])
+  expect(rules.map(r=>r.feature)).toEqual(["pageNumbering","refreshToc","marginTopMm"])
   const operations = plan({schemaVersion:1,documentId:m.documentId,blocks:m.blocks,assignments,rules,
     capabilities:docxCapabilities,conflicts:[]})
   const saved = inspect(await m.revise(operations))
