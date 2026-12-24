@@ -62,6 +62,7 @@ export function expandRoleRules(input: unknown, blocks: unknown, assignments: un
   })
   plan(inventory) // Validate one compatible role per block before expanding scopes.
   const roles = new Map(inventory.assignments.map(a => [a.id, a.role]))
+  const firstSection = inventory.blocks.find(b=>b.kind==="section")
   const titleSections = new Set(inventory.blocks.filter(b => roles.get(b.id) === "titlePage").map(b => b.sectionId))
   const rules: Rule[] = []
   const skipped: { target: string, ruleId: string, reason: "protected" | "unconfirmedHeader" }[] = []
@@ -75,6 +76,7 @@ export function expandRoleRules(input: unknown, blocks: unknown, assignments: un
     const role = conditional || scope==="prose" || scope==="headings" ? scope : Role.parse(scope)
     let matched = false
     for (const block of inventory.blocks) {
+      if (proposal.rule.feature==="insertToc" && block!==firstSection) continue
       const assigned = roles.get(block.id)!
       if (!matchesScope(role,assigned,context?.afterHeading?.has(block.id) ?? false)) continue
       matched = true
@@ -91,7 +93,7 @@ export function expandRoleRules(input: unknown, blocks: unknown, assignments: un
         template = Rule.parse({...patch,value:{...base.value,...patch.value}})
       } else template = proposal.rule
       if (((block.protected || titleSections.has(target)) && !(role === "section" && safeTitleSetting(template))) ||
-          block.landscape || ["titlePage", "layoutTable", "unknown"].includes(role)) {
+          block.landscape && template.feature!=="insertToc" || ["titlePage", "layoutTable", "unknown"].includes(role)) {
         skipped.push({ target, ruleId: template.ruleId, reason: "protected" })
         continue
       }

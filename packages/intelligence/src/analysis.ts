@@ -1,4 +1,5 @@
 import { separateTitle } from "./title.ts"
+import { contentsRequest, permitsContents } from "./contents.ts"
 import { classify } from "./structure.ts"
 import { createHash } from "node:crypto"
 import {
@@ -149,6 +150,12 @@ function requirements(input: Parsed) {
     // Recognize a complete standalone correction even if the provider would
     // flatten the condition. Mixed instructions still go through analysis.
     const normalized = text.trim().toLowerCase().normalize("NFD").replace(/\p{M}/gu,"").replaceAll("ł","l")
+    const contents = contentsRequest(normalized)
+    if (contents!==undefined) {
+      localTexts.set(key,text)
+      scoped.push({target:"section",ruleId:key,source,feature:"insertToc",value:contents})
+      continue
+    }
     const justify = /^(?:justify (?:the )?(?:text|prose|paragraphs)|wyjustuj (?:tekst|akapity)|justowanie (?:tekstu|akapitow))[.!]?$/
     if (source.kind==="note" && justify.test(normalized)) {
       localTexts.set(key,text)
@@ -313,6 +320,11 @@ export class AnalysisSession {
           seen.add(key)
           visited.add(id)
           const source = sources.get(id)!
+          if (feature==="insertToc" && (!("remove" in proposal) && proposal.inferred ||
+              !permitsContents(group.blocks.find(b=>b.id===id)!.text,!("remove" in proposal) && proposal.value===true))) {
+            result.warnings.push({source,reason:"Please specify whether to add a table of contents."})
+            continue
+          }
           if (feature === "captionParts" && !captionRoles.has(target)) reject()
           if ("remove" in proposal) {
             if (feature === "headingLevel" && target !== "headings" && !/^heading[123]$/.test(target)) reject()
@@ -467,7 +479,15 @@ export class AnalysisSession {
     const changedTables = new Set(resolution.rules.filter(r=>r.feature==="tableText" && r.source.kind!=="preset")
       .map(r=>r.target))
     const tableDefaults = base.filter(r=>r.feature==="tableText" && changedTables.has(r.target))
-    const rules = separateTitle(titlePage,mergeChanges([...tableDefaults,...retained],resolution.rules))
+    let rules = separateTitle(titlePage,mergeChanges([...tableDefaults,...retained],resolution.rules))
+    const insert = rules.find(r=>r.feature==="insertToc" && r.value)
+    if (insert) {
+      // Insertion owns its refresh. An explicit opt-out must not be overridden.
+      if (rules.some(r=>r.feature==="refreshToc" && !r.value)) {
+        extracted.warnings.push({source:insert.source,reason:"Adding a table of contents requires field updates. Check your refresh settings."})
+        rules = rules.filter(r=>r!==insert && r.feature!=="refreshToc")
+      } else rules = rules.filter(r=>r.feature!=="refreshToc")
+    }
     return { titleStatus:titlePage.status, documentId, structureKey, requirementsKey, model, corrections, assignments, classification,
       ...extracted, ...resolution, replaceStandard, removed, applied:resolution.rules.length+removed.length, rules, decisions, conflicts:[], pending:[],
       skipped: [...defaults.skipped,...scoped.skipped],

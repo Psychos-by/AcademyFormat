@@ -82,20 +82,25 @@ export async function workOnce(store:Store, provider:AnalysisProvider, render = 
     }
     await advance("planning")
     const operations = plan({schemaVersion:1,documentId,blocks,assignments:analysis.assignments,
-      rules:analysis.rules,conflicts:analysis.conflicts,capabilities:docxCapabilities})
+      titleStatus:analysis.titleStatus,rules:analysis.rules,conflicts:analysis.conflicts,capabilities:docxCapabilities})
     await advance("formatting")
     await store.progress(lease,"FORMATTING",report)
     const candidate = await manuscript.revise(operations)
     await advance("validation")
     await store.progress(lease,"VALIDATING",report)
     const comparison = await manuscript.compare(candidate,operations,analysis.assignments)
-    const expected = digest(candidate)
+    const reason = await manuscript.tocWarning(candidate,operations)
+    if (reason && !report.documentWarnings.some(w=>w.reason===reason))
+      report.documentWarnings.push({target:documentId,reason})
+    let expected = digest(candidate)
     await advance("rendering")
     await store.progress(lease,"RENDERING",report)
     const output = await render(manuscript,candidate,operations)
     if (!active || !await store.renew(lease)) throw Error("Unavailable")
     const before = expected===report.originalHash ? output : await render(manuscript,original,[])
     const {document,preview,...metadata} = output
+    if (reason==="toc-refresh-required" && digest(document)!==expected)
+      expected = digest(await manuscript.validate(document,operations))
     if (digest(document)!==expected || metadata.documentHash!==expected || digest(preview)!==metadata.previewHash ||
         digest(before.document)!==report.originalHash || before.documentHash!==report.originalHash ||
         digest(before.preview)!==before.previewHash) throw Error("Artifact mismatch")

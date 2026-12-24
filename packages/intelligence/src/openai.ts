@@ -40,7 +40,11 @@ const prompts = {
     "Use points for font sizes and paragraph spacing and millimeters for indentation, page margins, gutter and header/footer distances. " +
     "For firstLineMm limited to prose immediately after headings use target afterHeading. Never generalize a conditional request to all body paragraphs. " +
     "Use section for page settings, six hexadecimal digits for color and negative firstLineMm for hanging indents. " +
-    "Use section for pageNumbering and refreshToc. Use caption for all captions or figureCaption or tableCaption for one type. " +
+    "Use section for pageNumbering, refreshToc and insertToc. Use refreshToc for updating existing contents only. " +
+    "Use insertToc=true only for an explicit request or requirement to include a table of contents (spis treści). " +
+    "Never infer it from a style, an example, an optional feature or a request to format existing entries. " +
+    "Use insertToc=false to cancel generation. Removing existing content is unsupported. " +
+    "Use caption for all captions or figureCaption or tableCaption for one type. " +
     "For tableText, tableBorders, captionParts and pageNumbering use null for unspecified properties and scopes.",
 }
 
@@ -184,7 +188,7 @@ export function openAIProvider({ apiKey, model, timeoutMs = 30_000 }: {
     throw Error("Invalid OpenAI configuration")
   }
   return {
-    model,version: "openai-v10-" + model,
+    model,version: "openai-v11-" + model,
     async analyze(request,meter) {
       const signal = AbortSignal.timeout(timeoutMs)
       let phase:"other"|"connection"|"output" = "other"

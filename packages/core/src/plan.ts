@@ -35,6 +35,20 @@ export function plan(input: unknown): Operation[] {
   const keys = new Set<string>()
   const ids = new Set<string>()
   const operations: Operation[] = []
+  const firstSection = data.blocks.find(b=>b.kind==="section")
+  function tocContext() {
+    const headings: NonNullable<Operation["toc"]>["headings"] = []
+    const titleIds:string[] = []
+    let manualContents = false
+    for (const {id,protected:locked} of data.blocks) {
+      const {role} = assignments.get(id)!
+      if (role==="titlePage") titleIds.push(id)
+      if (role==="contents") manualContents = true
+      if (!locked && (role==="heading1" || role==="heading2" || role==="heading3"))
+        headings.push({id,level:role==="heading1" ? 1 : role==="heading2" ? 2 : 3})
+    }
+    return {headings,titleIds,manualContents,ambiguousTitle:data.titleStatus==="review"}
+  }
   for (const rule of data.rules) {
     const { target, feature, ruleId } = rule
     const block = blocks.get(target)
@@ -53,7 +67,9 @@ export function plan(input: unknown): Operation[] {
       throw Error("Heading level does not match role")
     if (sectionFeatures.has(feature)) {
       if (role !== "section" || (titleSections.has(target) && !safeTitleSetting(rule))) throw Error("Invalid or protected section")
-      if (block.landscape && rule.source.kind !== "override") throw Error("Landscape requires explicit targeting")
+      if (feature==="insertToc") {
+        if (block!==firstSection || rule.source.kind==="preset") throw Error("Invalid contents request")
+      } else if (block.landscape && rule.source.kind !== "override") throw Error("Landscape requires explicit targeting")
     } else if (feature === "tableBorders" || feature === "repeatHeader" || feature === "clearHeaderShading" || feature === "tableText") {
       if (role !== "dataTable") throw Error("Expected data table")
       if ((feature === "repeatHeader" || feature === "clearHeaderShading" || (rule.feature === "tableText" && rule.value.header) ||
@@ -67,6 +83,7 @@ export function plan(input: unknown): Operation[] {
     keys.add(key)
     ids.add(ruleId)
     operations.push({ type: "applyProperty", documentId: data.documentId, rule,
+      ...(feature==="insertToc" && rule.value ? {toc:tocContext()} : {}),
       ...(feature==="pageBreakBefore" && rule.value===false && /^heading[123]$/.test(role) &&
         breakBefore.has(target) ? {removeBreakId:breakBefore.get(target)!} : {}),
       ...(feature==="firstLineMm" && proseRoles.has(role) ? {normalizeIndent:true as const} : {}) })

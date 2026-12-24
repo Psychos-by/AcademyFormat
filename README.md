@@ -109,6 +109,14 @@ Run `pnpm exec vitest run tests/layout.test.ts tests/paragraph.test.ts tests/sec
 
 Local development and testing use native Node.js, PostgreSQL and LibreOffice. Docker Compose is reserved for the VPS deployment track.
 
+### Editable contents
+
+Use “Add a table of contents” or “Dodaj spis treści” in the note, or provide a guide requiring one. The formatter uses levels 1–3, keeps existing fields and flags possible manual lists and ambiguous placement. Check the review messages and refresh the entire table in Word after editing. Page numbers are checked against the generated PDF.
+
+Run `pnpm exec vitest run tests/contents-analysis.test.ts tests/toc.test.ts tests/preview.test.ts` offline. With the native prerequisites above, `pnpm test:preview` saves synthetic `artifacts/preview/toc.docx` and `toc.pdf`. Run `node --test --test-name-pattern=P19 tests/api.integration.ts` with PostgreSQL installed for the note, guide, follow-up, Undo and no-request journeys. Run `node --test tests/toc-writer.integration.ts` for the LibreOffice edit check. It installs a test-only Basic routine in a temporary profile, changes a synthetic heading, updates the index, saves DOCX and reopens it for PDF comparison. The profile is removed afterwards.
+
+For desktop Word, open a copy of the synthetic pair in Print Layout. Check all five entries against the headings on pages 2 and 3. Rename Bibliografia, move it to a new page, update the entire table, save and reopen. Check that the new text and page number appear once in the contents, the title stays isolated and the field remains editable. Record the Word version, fonts and differences in the plan.
+
 ## Local API and worker
 
 With a native PostgreSQL server running on its default macOS socket, create a dedicated development database once. From the repository root run

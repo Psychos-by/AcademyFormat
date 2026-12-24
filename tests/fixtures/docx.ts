@@ -15,11 +15,12 @@ const field = (code: string, cached: string) =>
   `<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> ${code} </w:instrText></w:r>` +
   `<w:r><w:fldChar w:fldCharType="separate"/></w:r>${run(cached)}<w:r><w:fldChar w:fldCharType="end"/></w:r>`
 
+const existingToc = p(field('TOC \\o "1-3" \\h', "Wstęp 2"))
 const thesis = [
   p(run("Akademia Badawcza"), "Title"), page,
   p(run("Streszczenie"), "Heading1"), p(run("Analiza wyników.")),
   p(run("Słowa kluczowe: pomiar, próba")),
-  p(field('TOC \\o "1-3" \\h', "Wstęp 2")),
+  existingToc,
   p(run("Wstęp"), "Heading1"),
   p(run("Zażółć gęślą jaźń.", '<w:i/><w:sz w:val="22"/>') + run("Powierzchnia 2 m", '<w:sz w:val="22"/>') +
     run("2", '<w:vertAlign w:val="superscript"/>') + reference),
@@ -95,7 +96,9 @@ const relationship = (id: string, type: string, target: string, external = false
 const rels = (xml: string) => `<Relationships xmlns="${opc}/relationships">${xml}</Relationships>`
 const mime = "application/vnd.openxmlformats-officedocument"
 
-export function fixture(id: "A" | "B" | "C" | "AB"): Uint8Array {
+export function withoutToc() { return fixture("A",true) }
+
+export function fixture(id: "A" | "B" | "C" | "AB", omitContents = false): Uint8Array {
   const files: Record<string, Uint8Array> = {}
   const links: string[] = []
   const types: string[] = []
@@ -105,7 +108,7 @@ export function fixture(id: "A" | "B" | "C" | "AB"): Uint8Array {
     if (rel) links.push(relationship(rel, rel, path))
   }
   files["_rels/.rels"] = strToU8(rels(relationship("main", "officeDocument", "word/document.xml")))
-  const body = p(run(`Próba ${id}`)) + { A: thesis, AB: thesis + tables, B: tables, C: preservation }[id]
+  const body = p(run(`Próba ${id}`)) + { A: omitContents ? thesis.replace(existingToc,"") : thesis, AB: thesis + tables, B: tables, C: preservation }[id]
   part("document.xml", `<w:document ${namespaces}><w:body>${body}</w:body></w:document>`,
     "wordprocessingml.document.main")
   part("styles.xml", `<w:styles ${namespaces}>` +

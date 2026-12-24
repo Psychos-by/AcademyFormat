@@ -71,7 +71,7 @@ function settings(pkg:Package) {
   return doc
 }
 
-function refresh(pkg:Package, enabled:boolean) {
+export function refresh(pkg:Package, enabled:boolean) {
   if (!hasToc(pkg.body)) throw Error("No existing TOC field")
   const existing = settings(pkg)
   // updateFields is document-wide. Never turn it on for external-data fields.

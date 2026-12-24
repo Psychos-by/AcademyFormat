@@ -1,8 +1,9 @@
 import { beforeEach, expect, test, vi } from "vitest"
-import { PDFDocument } from "pdf-lib"
+import { PDFDocument, PDFName, PDFString } from "pdf-lib"
 import { openManuscript } from "@academy/docx"
 import { prepareRevision, publishRevision } from "@academy/preview"
 import { convert, RenderError } from "../packages/preview/src/convert.ts"
+import { inspectPdf } from "../packages/preview/src/pdf.ts"
 import { fixture } from "./fixtures/docx.ts"
 
 vi.mock("../packages/preview/src/convert.ts",async importOriginal => ({
@@ -74,4 +75,31 @@ test("warn about sparse interior pages while preserving the original page breaks
   for (const value of ["Cover","Short","End"]) pdf.addPage().drawText(value)
   mock.mockResolvedValueOnce(Buffer.from(await pdf.save()))
   expect((await prepareRevision(original,input)).sparsePages).toEqual([2])
+})
+
+test("P19 T08 missing PDF heading destinations block delivery",async()=>{
+  const {previewToc} = await import("./fixtures/previewToc.ts")
+  const {manuscript,ops,output} = await previewToc()
+  const pdf = await PDFDocument.create()
+  pdf.addPage().drawText("Streszczenie ... 1")
+  mock.mockResolvedValueOnce(Buffer.from(await pdf.save()))
+  await expect(publishRevision(store,"lease",manuscript,output,ops)).rejects.toThrow("invalid PDF")
+  expect(store.publish).not.toHaveBeenCalled()
+})
+
+test("P19 T05 verify visible entries, bookmarks and heading text independently",async()=>{
+  const pdf = await PDFDocument.create()
+  pdf.addPage().drawText("First\nchapter ........ 2",{x:50,y:500})
+  const body = pdf.addPage()
+  body.drawText("First chapter",{x:50,y:500})
+  const bookmark = pdf.context.obj({Title:PDFString.of("First chapter"),Dest:[body.ref,"Fit"]})
+  const ref = pdf.context.register(bookmark)
+  pdf.catalog.set(PDFName.of("Outlines"),pdf.context.obj({First:ref,Last:ref,Count:1}))
+  const bytes = await pdf.save()
+  const entry = {text:"First chapter",page:2}
+  expect((await inspectPdf(bytes,[entry])).headingPages).toEqual([2])
+  await expect(inspectPdf(bytes,[{...entry,page:1}])).rejects.toThrow("invalid PDF")
+  await expect(inspectPdf(bytes,[entry,entry])).rejects.toThrow("invalid PDF")
+  bookmark.set(PDFName.of("Dest"),pdf.context.obj([pdf.getPage(0).ref,"Fit"]))
+  await expect(inspectPdf(await pdf.save(),[entry])).rejects.toThrow("invalid PDF")
 })

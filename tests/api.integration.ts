@@ -11,12 +11,41 @@ import { createApi, workOnce } from "@academy/server"
 import { FakeProvider } from "@academy/intelligence"
 import { Store } from "@academy/persistence"
 import { prepareRevision } from "@academy/preview"
-import { fixture } from "./fixtures/docx.ts"
+import { fixture, withoutToc } from "./fixtures/docx.ts"
 import { temporaryPostgres } from "./fixtures/postgres.ts"
 import { scriptedProvider } from "./fixtures/provider.ts"
 
 const sha = (bytes:Uint8Array) => createHash("sha256").update(bytes).digest("hex")
 const provider = scriptedProvider()
+
+function apiRequests(base:()=>string) {
+  async function request(owner:string,path:string,status:number,body?:unknown,name?:string) {
+    const headers:Record<string,string> = {}
+    if (owner) headers.authorization = "Bearer "+owner
+    const init:RequestInit = {headers,method:path==="session" && status===204 ? "DELETE" : body===undefined ? "GET":"POST"}
+    if (name) {
+      headers["x-filename"] = encodeURIComponent(name)
+      headers["content-type"] = "application/octet-stream"
+      init.body = Buffer.from(body as Uint8Array)
+    } else if (body!==undefined) {
+      headers["content-type"] = "application/json"
+      init.body = JSON.stringify(body)
+    }
+    const res = await fetch(base()+"/api/"+path,init)
+    assert.equal(res.headers.get("cache-control"),"private, no-store")
+    const data = Buffer.from(await res.arrayBuffer())
+    assert.equal(res.status,status,path+" "+res.status+" "+(res.status>=400 ? data.toString():""))
+    return data
+  }
+  async function post(owner:string,path:string,body:unknown,status=202,name?:string) {
+    return JSON.parse((await request(owner,path,status,body,name)).toString())
+  }
+  const session = async ():Promise<string> => (await post("","sessions",{},201)).token
+  const get = async (owner:string,path:string)=>JSON.parse((await request(owner,path,200)).toString())
+  const upload = (owner:string,id:"A"|"B"|"C"|"AB"="A")=>post(owner,"manuscript",fixture(id),201,"test.docx")
+  const submit = async (owner:string,body:object)=>"revisions/"+(await post(owner,"revisions",{requestId:randomUUID(),...body})).id
+  return {request,post,session,get,upload,submit}
+}
 
 test("P13a native API and worker", async t=>{
   const {temp,root,config,sql,pg,stop} = temporaryPostgres()
@@ -30,31 +59,7 @@ test("P13a native API and worker", async t=>{
   await Promise.all([store.migrate(), store.migrate()])
   const listen = () => app.listen({host:"127.0.0.1",port:0})
   let base = await listen()
-  async function request(owner:string,path:string,status:number,body?:unknown,name?:string) {
-    const headers:Record<string,string> = {}
-    if (owner) headers.authorization = "Bearer "+owner
-    const init:RequestInit = {headers,method:path==="session" && status===204 ? "DELETE" : body===undefined ? "GET":"POST"}
-    if (name) {
-      headers["x-filename"] = encodeURIComponent(name)
-      headers["content-type"] = "application/octet-stream"
-      init.body = Buffer.from(body as Uint8Array)
-    } else if (body!==undefined) {
-      headers["content-type"] = "application/json"
-      init.body = JSON.stringify(body)
-    }
-    const res = await fetch(base+"/api/"+path,init)
-    assert.equal(res.headers.get("cache-control"),"private, no-store")
-    const data = Buffer.from(await res.arrayBuffer())
-    assert.equal(res.status,status,path+" "+res.status+" "+(res.status>=400 ? data.toString():""))
-    return data
-  }
-  async function post(owner:string,path:string,body:unknown,status=202,name?:string) {
-    return JSON.parse((await request(owner,path,status,body,name)).toString())
-  }
-  const session = async ():Promise<string> => (await post("","sessions",{},201)).token
-  const get = async (owner:string,path:string)=>JSON.parse((await request(owner,path,200)).toString())
-  const upload = (owner:string,id:"A"|"B"|"C"|"AB"="A")=>post(owner,"manuscript",fixture(id),201,"test.docx")
-  const submit = async (owner:string,body:object)=>"revisions/"+(await post(owner,"revisions",{requestId:randomUUID(),...body})).id
+  const {request,post,session,get,upload,submit} = apiRequests(()=>base)
   const a = await session()
   const b = await session()
   await request(a,"manuscript",400,Buffer.from("invalid"),"bad.docx")
@@ -329,4 +334,88 @@ test("P13a native API and worker", async t=>{
     assert.equal((await exited)[0],0)
   }
   assert.doesNotMatch(logs,/Analiza|Akademia|Private synthetic note|test\.docx/)
+})
+
+test("P19 publish one editable contents field on request and restore the pair on Undo",async t=>{
+  const {root,config,stop} = temporaryPostgres()
+  const store = new Store(config,root)
+  const app = createApi(store)
+  t.after(async ()=>{
+    await app.close()
+    await store.close()
+    stop()
+  })
+  await store.migrate()
+  const base = await app.listen({host:"127.0.0.1",port:0})
+  const {request,post,session,get,submit} = apiRequests(()=>base)
+  const {getDocument} = await import("pdfjs-dist/legacy/build/pdf.mjs")
+  const original = withoutToc()
+  const mock = scriptedProvider()
+  async function check(owner:string,path:string,source?:"note"|"guide") {
+    const {state,report,id} = await get(owner,path)
+    assert.equal(state,"READY",report.stage)
+    assert.equal(report.originalHash,sha(original))
+    const doc = await request(owner,path+"/download",200)
+    const preview = await request(owner,path+"/preview",200)
+    assert.equal(sha(doc),report.documentHash)
+    assert.equal(sha(preview),report.previewHash)
+    const xml = strFromU8(unzipSync(doc)["word/document.xml"]!)
+    assert.equal(xml.match(/\bTOC\b/g)?.length ?? 0,source ? 1 : 0)
+    assert.equal(report.documentWarnings.some((w:{reason:string})=>w.reason==="toc-refresh-required"),!!source)
+    if (source) {
+      assert.match(xml,/TOC\s+\\o\s+"1-3"/)
+      const rule = report.rules.find((r:{feature:string})=>r.feature==="insertToc")
+      assert.equal(rule.source.kind,source)
+      assert.equal(report.comparison.checks.find((c:{ruleId:string})=>c.ruleId===rule.ruleId).status,"changed")
+    }
+
+    // Independently locate each heading in the body and compare both caches.
+    const task = getDocument({data:Uint8Array.from(preview),verbosity:0})
+    try {
+      const pdf = await task.promise
+      const pages:string[] = []
+      for (let n=1;n<=pdf.numPages;n++) {
+        const content = await (await pdf.getPage(n)).getTextContent()
+        pages.push(content.items.map(item=>"str" in item ? item.str : "").join("").replace(/[\s.]/g,""))
+      }
+      assert.equal(pages[0],"PróbaAAkademiaBadawcza")
+      const cachedText = xml.replace(/<[^>]+>/g,"")
+      for (const heading of ["Streszczenie","Wstęp","Bibliografia"]) {
+        const bodyPage = pages.map(page=>page.includes(heading)).lastIndexOf(true)+1
+        assert.ok(bodyPage>1)
+        assert.equal(pages.join("").split(heading).length-1,source ? 2 : 1)
+        if (source) {
+          assert.ok(pages.some(page=>page.includes(heading+bodyPage)))
+          assert.ok(cachedText.includes(heading+bodyPage))
+        }
+      }
+    } finally { await task.destroy() }
+    return {id,document:sha(doc),preview:sha(preview)}
+  }
+
+  for (const source of ["note","guide"] as const) {
+    const owner = await session()
+    await post(owner,"manuscript",original,201,"thesis.docx")
+    const input = source==="note" ? {notes:"Dodaj spis treści"} :
+      {guides:[(await post(owner,"guides",Buffer.from("A table of contents is required."),201,"guide.txt")).id]}
+    const job = await submit(owner,input)
+    await workOnce(store,mock)
+    const initial = await check(owner,job,source)
+    if (source==="note") {
+      const next = await submit(owner,{currentId:initial.id,notes:"Font 14"})
+      await workOnce(store,mock)
+      const adjusted = await check(owner,next,source)
+      assert.notEqual(adjusted.document,initial.document)
+      await post(owner,"undo",{currentId:adjusted.id,confirmed:true},200)
+      assert.deepEqual(await check(owner,job,source),initial)
+    }
+    await request(owner,"session",204)
+  }
+
+  const owner = await session()
+  await post(owner,"manuscript",original,201,"thesis.docx")
+  const job = await submit(owner,{notes:"Font 12"})
+  await workOnce(store,mock)
+  await check(owner,job)
+  await request(owner,"session",204)
 })

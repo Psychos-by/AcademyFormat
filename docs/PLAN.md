@@ -4,15 +4,15 @@ Read [agent instructions](../AGENTS.md), [scope](MVP.md), [contracts and decisio
 
 ## Current handoff
 
-Updated 2026-12-22 against `0ff37fe` plus the Writer verification below. **P18 is complete locally.** Eleven synthetic downloads retained the expected pagination in LibreOffice Writer, including after edits and DOCX save and reopen. See the [local checks](../README.md#local-pdf-previews-on-macos). Desktop Word and Zotero remain part of P22. Formal release checks have not run.
+Updated 2026-12-24. **P19 is implemented and verified locally in LibreOffice Writer. Desktop Word refresh remains BLOCKED.** The synthetic three-page download pair is reproducible with [the local checks](../README.md#editable-contents). No release cases promoted.
 
-Next start **P19** by testing an explicit request for a missing editable table of contents against existing and manual contents.
+Next verify the generated field in desktop Word using the README edit, refresh and reopen steps. Record actual pagination and the Word build before closing P19. P20 is the next independent task while Word remains unavailable.
 
 ## Open tasks
 
 | ID | Task | Status | Depends on | Remaining work |
 |---|---|---|---|---|
-| P19 | Generate a Word table of contents | TODO | P13i | Insert a missing, editable TOC only when requested. |
+| P19 | Generate a Word table of contents | BLOCKED | P13i | Local generation, PDF and Writer checks passed. Desktop Word is unavailable for required refresh verification. |
 | P20 | Prepare VPS deployment | TODO | P13h | Verify Docker Compose and Linux rendering from a clean setup. |
 | P21 | Audit APA coverage | BLOCKED | P13k | The full APA Publication Manual is unavailable. |
 | P22 | Verify the release candidate | TODO | P16, P17, P18, P19, P20 | Run T01–T13 and record evidence for the candidate. |
@@ -408,3 +408,12 @@ Append a short entry for every working session. Keep the latest actionable state
 - Ran `node --test tests/title-writer.integration.ts` on all eleven synthetic pairs downloaded in the P18 browser run. Page text matched with default fonts, but a stricter font assertion exposed Liberation Serif substitution for Times New Roman. Reran with the preview font directories. All page counts, normalized page text and font sets matched, including Carlito and Times New Roman regular and bold. Default font discovery can still differ outside this profile.
 - Edited prose in all temporary FODT copies and the abstract heading in one. Writer saved DOCX files and reopened them for PDF export. All edits persisted. Nine two-page results retained the title alone on page one, including adjustment and Undo. The ambiguous and single-title controls retained one page. No browser downloads were modified. No desktop Word or Zotero verification inferred from this run. T12 remains NOT RUN for P22. Next start P19.
 - `pnpm check` passed type checking and 234 offline tests. Three paid tests stayed disabled because this verification uses existing synthetic downloads. Reviewed the diff and ran `git diff --check`. The app and browser test are unchanged since the previous run.
+
+### 2026-12-24 — P19 requested editable contents
+
+- Started from clean `96e1b8c`. Changed packages/core/src/{contracts,plan}.ts, packages/instructions/src/resolve.ts and packages/intelligence/src/{analysis,contents,openai}.ts for scoped, explicit English and Polish requests, provider checks and follow-up handling. Added D28 in docs/ARCHITECTURE.md, local steps in README.md and updated this tracker.
+- Implemented field generation, ambiguity checks, validation and reporting in packages/docx/src/{compare,index,inspect,pagination,paragraph,toc}.ts, packages/preview/src/{index,pdf,toc}.ts, packages/server/src/worker.ts and apps/web/Summary.tsx. Tests changed in tests/{contents-analysis,preview,summary,toc}.test.ts, tests/{api,preview,toc-writer}.integration.ts and tests/fixtures/{docx,previewToc}.ts.
+- `pnpm check` passed type checking and 258 tests. Three paid live cases remained disabled for this synthetic offline run. `pnpm build:web` passed with existing module directive warnings. Covered no request, editable and manual contents, uncertain placement, title boundaries, revisions, field tampering and missing or inconsistent PDF destinations.
+- Native `pnpm test:api` passed both tests. Repeated `node --test --test-name-pattern=P19 tests/api.integration.ts` after the final changes. A stripped of its field produced one TOC for a Polish note and separately for a TXT guide. Checked both downloads against PDF body pages, the no-request control, an unrelated adjustment and exact Undo hashes.
+- Native `pnpm test:preview` passed six checks including tables and three-level contents. Inspected page 2 with `pdftoppm -png -singlefile -scale-to 750 -f 2 artifacts/preview/toc.pdf /tmp/p19view`. Writer opened one index. Its first refresh and DOCX round trip lost the preceding manual break, moving the headings back a page. Isolated that boundary outside the field. Final `node --test tests/toc-writer.integration.ts` passed with fontconfig cache warnings. Writer changed Bibliografia to Literatura, refreshed, saved and reopened with entries on pages 2, 3, 3, 3 and 3.
+- Reviewed the diff and ran `git diff --check` and `git diff --cached --check`. The browser suite was skipped because download coverage ran via HTTP and notices via summary tests. No Microsoft Word installation in Applications or result from `mdfind 'kMDItemCFBundleIdentifier == "com.microsoft.Word"'`. Nonstandard manual layouts, automatic numbering and reflow remain risks. Next run the desktop Word steps above. T05 and T12 release checks remain NOT RUN.

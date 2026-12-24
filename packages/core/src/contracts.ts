@@ -98,6 +98,7 @@ const pageLayoutFeatures = new Set<string>(pageLayoutProperties.map(p => p.shape
 const sectionProperties = [
   property("pageNumbering", numbering),
   property("refreshToc", z.boolean()),
+  property("insertToc", z.boolean()),
   ...pageLayoutProperties,
 ] as const
 export const sectionFeatures = new Set<string>(sectionProperties.map(p => p.shape.feature.value))
@@ -133,7 +134,7 @@ export const captionRoles = new Set<string>(["caption","figureCaption","tableCap
 // Shared by scope expansion, the planner and the DOCX adapter. A title
 // protects its content, but page layout belongs to the whole Word section.
 export const safeTitleSetting = (rule:Rule) => pageLayoutFeatures.has(rule.feature) ||
-  rule.feature === "refreshToc" ||
+  rule.feature === "refreshToc" || rule.feature === "insertToc" ||
   (rule.feature === "pageNumbering" && rule.value.hideFirst)
 export const Feature = z.enum(Rule.options.map(option => option.shape.feature.value))
 export const Capabilities = z.partialRecord(Feature, z.boolean())
@@ -145,12 +146,17 @@ export const Conflict = z.strictObject({
 export const proseRoles = new Set(["body","introduction","conclusions","appendix"])
 export const Operation = z.strictObject({
   type: z.literal("applyProperty"), documentId: StableId, rule: Rule,
+  toc: z.strictObject({
+    headings:z.array(z.strictObject({id:StableId,level:z.union([z.literal(1),z.literal(2),z.literal(3)])})).max(20_000),
+    manualContents:z.boolean(), ambiguousTitle:z.boolean(), titleIds:z.array(StableId).max(20_000),
+  }).optional(),
   removeBreakId: StableId.optional(),
   normalizeIndent: z.literal(true).optional(),
 })
 export type Operation = z.infer<typeof Operation>
 export const PlanningInput = z.strictObject({
   schemaVersion: z.literal(1),
+  titleStatus: z.enum(["none","detected","review"]).optional(),
   documentId: StableId,
   blocks: z.array(Block).min(1),
   assignments: z.array(Assignment),

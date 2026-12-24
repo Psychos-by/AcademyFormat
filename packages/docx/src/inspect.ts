@@ -1,3 +1,4 @@
+import { insertContents, detachContents, type Contents } from "./toc.ts"
 import { boundaryReader } from "./boundary.ts"
 import { createHash } from "node:crypto"
 import { Block, Operation, safeTitleSetting, type Rule } from "@academy/core"
@@ -216,7 +217,7 @@ export async function openManuscript(input: Uint8Array, confirmedHeaders: readon
       if (block.kind === "section" || block.kind === "paragraph" || block.kind === "footnote") {
         if ((block.protected && !(block.kind === "section" && safeTitleSetting(rule))) ||
             anchors.get(block.id)?.part !== (block.kind === "footnote" ? footnotes : main) ||
-            (block.landscape && rule.source.kind !== "override")) throw Error("Protected layout target")
+            (block.landscape && rule.feature!=="insertToc" && rule.source.kind !== "override")) throw Error("Protected layout target")
         const list = layout.get(block.id) ?? []
         list.push(rule)
         layout.set(block.id,list)
@@ -252,9 +253,13 @@ export async function openManuscript(input: Uint8Array, confirmedHeaders: readon
     }
   }
 
-  async function renderParts(operations: readonly Operation[]) {
+  // Only caches issued by this manuscript's renderer may vary from the
+  // initial pagination. Replay still checks every part against the plan.
+  const paginationByHash = new Map<string,number[]>()
+  async function renderParts(operations: readonly Operation[],pages?:number[]) {
+    let contents:Contents|undefined
     const {groups,layout} = changes(operations)
-    if (!groups.size && !layout.size) return pkg.parts
+    if (!groups.size && !layout.size) return {parts:pkg.parts,contents}
     const copy = await readPackage(pkg.original)
     const fresh = inventory(copy)
     removeBreaks(fresh.anchors,operations)
@@ -265,7 +270,8 @@ export async function openManuscript(input: Uint8Array, confirmedHeaders: readon
       normalizeIndent(node)
     }
     let editedNotes = false
-    for (const [id,rules] of layout) {
+    for (const [id,settings] of layout) {
+      const rules = settings.filter(r=>r.feature!=="insertToc")
       const node = fresh.anchors.get(id)!.element
       if (node.localName === "sectPr") {
         const pagination: Rule[] = rules.filter(r => r.feature === "pageNumbering" || r.feature === "refreshToc")
@@ -290,21 +296,29 @@ export async function openManuscript(input: Uint8Array, confirmedHeaders: readon
       for (const [cellId,rules] of group.cells) cells.set(fresh.anchors.get(cellId)!.element,rules)
       formatTable(fresh.anchors.get(id)!.element,physical.get(id)!.confirmedHeader === true,group.rules,cells)
     }
-    if (groups.size || [...layout].some(([id,rules]) => physical.get(id)!.kind !== "footnote" &&
-        rules.some(r => r.feature !== "refreshToc")))
+    const requests = operations.filter(op=>op.rule.feature==="insertToc" && op.rule.value)
+    const request = requests[0]
+    if (request) {
+      if (requests.length!==1 || request.rule.target!==[...physical.values()].find(b=>b.kind==="section")?.id ||
+          request.rule.source.kind==="preset") throw Error("Invalid TOC request")
+      contents = insertContents(copy,request,fresh.anchors,new Set([...physical.values()].filter(b=>b.protected).map(b=>b.id)),pages)
+    }
+    if (contents?.entries || groups.size || [...layout].some(([id,rules]) => physical.get(id)!.kind !== "footnote" &&
+        rules.some(r => r.feature !== "refreshToc" && r.feature !== "insertToc")))
       copy.parts.set(main,Buffer.from(new XMLSerializer().serializeToString(copy.body)))
-    return copy.parts
+    return {parts:copy.parts,contents}
   }
 
   async function check(candidate: Uint8Array, operations: readonly Operation[]) {
     const parsed = Operation.array().parse(operations)
     const output = await readPackage(candidate)
-    const expected = await renderParts(parsed)
+    const {parts:expected,contents} = await renderParts(parsed,paginationByHash.size ? paginationByHash.get(hash(output.original)) : undefined)
     if (output.parts.size !== expected.size) throw Error("Unexpected DOCX parts")
     for (const [path, original] of expected) {
       const part = output.parts.get(path)
       if (!part || !original.equals(part)) throw Error("Unexpected DOCX change")
     }
+    if (contents) detachContents(output,contents)
     // Align original and saved paragraphs only after checking each planned deletion.
     const reference = parsed.some(op=>op.removeBreakId) ? await readPackage(pkg.original) : pkg
     const referenceAnchors = reference===pkg ? anchors : inventory(reference).anchors
@@ -340,7 +354,7 @@ export async function openManuscript(input: Uint8Array, confirmedHeaders: readon
     if (parsed.some(op => physical.get(op.rule.target)?.kind === "footnote") &&
         protectedXml(output.docs.get(footnotes)!,parsed) !== protectedXml(pkg.docs.get(footnotes)!,parsed))
       throw Error("Edit changed protected note content")
-    return {output,parsed}
+    return {output,parsed,contents}
   }
 
   async function validate(candidate:Uint8Array, operations:readonly Operation[] = []) {
@@ -349,7 +363,7 @@ export async function openManuscript(input: Uint8Array, confirmedHeaders: readon
   }
 
   async function compare(candidate:Uint8Array, operations:readonly Operation[], assignments:readonly {id:string,role:string}[]) {
-    const {output,parsed} = await check(candidate,operations)
+    const {output,parsed,contents} = await check(candidate,operations)
     if (!parsed.length) return {items:[],checks:[],unverified:0}
     const saved = inventory(output)
     const roles = new Map(assignments.map(a=>[a.id,a.role]))
@@ -367,16 +381,33 @@ export async function openManuscript(input: Uint8Array, confirmedHeaders: readon
         after:saved.anchors.get(other.id)!.element,confirmedHeader:physical.get(id)!.confirmedHeader===true,
         ...(tableId ? {tableId} : {}),...(kind==="cell" && position ? {position} : {})}
     })
-    return compareFormatting(pkg,output,pairs,parsed)
+    return compareFormatting(pkg,output,pairs,parsed,!!contents?.entries)
   }
 
   async function revise(operations: readonly Operation[]) {
     const parsed = Operation.array().parse(operations)
     if (!parsed.length) return validate(pkg.original)
-    const parts = await renderParts(parsed)
+    const {parts} = await renderParts(parsed)
     return validate(zipSync(Object.fromEntries(parts)),parsed)
   }
-  return {documentId, blocks: Array.from(physical.values(),b => ({...b})), details, warnings, validate, revise, compare}
+  async function toc(candidate:Uint8Array,operations:readonly Operation[]) {
+    if (!operations.some(op=>op.rule.feature==="insertToc" && op.rule.value)) return
+    const {contents,parsed} = await check(candidate,operations)
+    if (!contents?.entries) return
+    return {entries:contents.entries,async repaginate(pages:number[]) {
+      const values = [...pages]
+      const {parts} = await renderParts(parsed,values)
+      const bytes = zipSync(Object.fromEntries(parts))
+      paginationByHash.set(hash(bytes),values)
+      return validate(bytes,parsed)
+    }}
+  }
+
+  async function tocWarning(candidate:Uint8Array,operations:readonly Operation[]) {
+    if (!operations.some(op=>op.rule.feature==="insertToc" && op.rule.value)) return
+    return (await check(candidate,operations)).contents?.reason
+  }
+  return {toc,tocWarning,documentId, blocks: Array.from(physical.values(),b => ({...b})), details, warnings, validate, revise, compare}
 }
 
 // Independently compare everything except supported formatting nodes. The exact
@@ -387,7 +418,7 @@ function protectedXml(doc: Document, operations: readonly Operation[], captions?
   const allowed = new Set<string>()
   const properties: Partial<Record<Rule["feature"],string[]>> = {
     tableBorders:["tblPr/tblBorders","tcPr/tcBorders"], clearHeaderShading:["tcPr/shd"], repeatHeader:["trPr/tblHeader"],
-    headingLevel:["pPr/pStyle","pPr/outlineLvl"], alignment:["pPr/jc"],
+    insertToc:["pPr/outlineLvl"], headingLevel:["pPr/pStyle","pPr/outlineLvl"], alignment:["pPr/jc"],
     keepTogether:["pPr/keepLines"], keepWithNext:["pPr/keepNext"], widowControl:["pPr/widowControl"],
     pageBreakBefore:["pPr/pageBreakBefore"], firstLineMm:["pPr/ind"], leftIndentMm:["pPr/ind"], rightIndentMm:["pPr/ind"],
     spaceBeforePt:["pPr/spacing","pPr/contextualSpacing"], spaceAfterPt:["pPr/spacing","pPr/contextualSpacing"],

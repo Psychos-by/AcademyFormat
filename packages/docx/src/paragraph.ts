@@ -250,3 +250,8 @@ function formatCaption(p: Element, rule: Extract<Rule,{feature:"captionParts"}>)
       : {...rule,feature:"italic",value:rule.value.titleItalic})
   }
 }
+
+// A TOC can use an outline level without restyling the student's heading.
+export function setOutlineLevel(p:Element,level:number) {
+  set(property(property(p,"pPr"),"outlineLvl",paragraphOrder),"val",level-1)
+}

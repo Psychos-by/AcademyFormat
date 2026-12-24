@@ -39,3 +39,13 @@ test("T09 separate inferred settings from catalog rules and flag them for review
   expect(results(report).checks[0]?.source).toBe("Selected standard")
   expect(results(report).notices).toEqual([])
 })
+
+test("P19 gives separate instructions for an existing field, manual contents and unclear placement",()=>{
+  function notice(reason:string) {
+    return results({outline:[],assignments:[],rules:[],guides:[],guideWarnings:[],warnings:[],skipped:[],
+      unmatched:[],missingFonts:[],documentWarnings:[{target:"doc",reason}]}).notices
+  }
+  expect(notice("toc-refresh-required")).toEqual(["Refresh the table of contents in Word to update page numbers."])
+  expect(notice("toc-manual")).toEqual([expect.stringContaining("manual list")])
+  expect(notice("toc-ambiguous")).toEqual([expect.stringContaining("placement")])
+})

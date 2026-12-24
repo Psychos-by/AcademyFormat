@@ -105,3 +105,17 @@ test("T02 isolated title section, body and chapter start",async () => {
     assert.deepEqual([width,height].map(points=>Math.round(points*25.4/72)),[210,297])
   }
 })
+
+test("P19 T05 repaginate cached TOC across three heading levels using actual PDF destinations",async()=>{
+  const {previewToc} = await import("./fixtures/previewToc.ts")
+  const {manuscript,ops,output} = await previewToc()
+  const formatted = await prepareRevision(manuscript,output,ops)
+  assert.equal(formatted.pages,3)
+  assert.notEqual(formatted.documentHash,hash(output))
+  const toc = await manuscript.toc(formatted.document,ops)
+  assert.deepEqual(toc?.entries.map(e=>[e.text,e.level,e.page]),[
+    ["Streszczenie",1,2],["Wstęp",1,3],["1. Metoda",2,3],["1.1. Dane",3,3],["Bibliografia",1,3],
+  ])
+  await save("toc",formatted)
+  await writeFile(dir+"/toc.docx",formatted.document)
+})

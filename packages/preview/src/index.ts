@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 import { type openManuscript, requestedFonts } from "@academy/docx"
-import { convert } from "./convert.ts"
+import { convert, RenderError } from "./convert.ts"
 import { inspectPdf } from "./pdf.ts"
 
 type Manuscript = Awaited<ReturnType<typeof openManuscript>>
@@ -12,10 +12,27 @@ export async function prepareRevision(manuscript: Manuscript, candidate: Uint8Ar
   operations: Parameters<Manuscript["validate"]>[1] = [], timeoutMs = 60_000) {
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 120_000)
     throw Error("Invalid preview timeout")
-  const document = await manuscript.validate(candidate,operations)
+  let document = await manuscript.validate(candidate,operations)
   const requested = await requestedFonts(document)
-  const preview = await convert(document,timeoutMs)
-  const {pages,sparsePages,fonts} = await inspectPdf(preview)
+  const toc = await manuscript.toc(document,operations)
+  let entries = toc?.entries
+  const deadline = performance.now()+timeoutMs
+  let preview = await convert(document,timeoutMs)
+  let result = await inspectPdf(preview,entries)
+  // Replacing cached digits can itself change the layout. Publish only a
+  // matching pair, sharing a single conversion budget across all passes.
+  for (let pass=1;toc && entries && result.headingPages;pass++) {
+    const numbers = result.headingPages
+    if (entries.every((entry,i)=>entry.page===numbers[i])) break
+    if (pass>=3) throw new RenderError("invalid PDF")
+    document = await toc.repaginate(numbers)
+    entries = entries.map((entry,i)=>({...entry,page:numbers[i]!}))
+    const remaining = Math.floor(deadline-performance.now())
+    if (remaining<1) throw new RenderError("timeout")
+    preview = await convert(document,remaining)
+    result = await inspectPdf(preview,entries)
+  }
+  const {pages,sparsePages,fonts} = result
   const missingFonts = requested.filter(name => !fonts.some(font => {
     const actual = normalize(font)
     return actual === normalize(name) ||

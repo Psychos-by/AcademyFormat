@@ -68,7 +68,7 @@ function prefix(node:Element) {
 // identify where to look. Neither the target count nor the requested values
 // establish that a formatting change actually occurred.
 export function compareFormatting(original:Package,saved:Package,pairs:BlockPair[],
-  operations:readonly Operation[]):FormattingComparison {
+  operations:readonly Operation[],inserted:boolean):FormattingComparison {
   const byId = new Map(pairs.map(p=>[p.id,p]))
   const items = new Map<string,Item>()
   const counters = new Map<string,number>()
@@ -113,6 +113,10 @@ export function compareFormatting(original:Package,saved:Package,pairs:BlockPair
         item.changes.push({feature,before:from,after:to,source:rule.source,
           ...(detail ? {detail} : cell ? {detail:"Row "+cell.row+", column "+cell.column} : {})})
       } else if (check.status==="inapplicable") check.status = "unchanged"
+    }
+    if (rule.feature==="insertToc") {
+      if (inserted) record(rule.feature,"Missing","Editable field")
+      continue
     }
     if (rule.feature==="tableText") {
       for (const change of compareTableText(pair.before,pair.after,rule,header,before,after,overrides,true))

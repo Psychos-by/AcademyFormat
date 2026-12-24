@@ -23,7 +23,9 @@ export type Report = {
 
 const terms:Record<string,string> = {
   firstLineMm:"First-line indent",keepWithNext:"Keep with next paragraph",dataTable:"Table",
-  pageBreakBefore:"Start on a new page",tableText:"Cell text",refreshToc:"Update contents",
+  pageBreakBefore:"Start on a new page",tableText:"Cell text",refreshToc:"Update contents",insertToc:"Table of contents",
+  "toc-manual":"Check the existing contents in Word. We found a possible manual list and left it in place.",
+  "toc-ambiguous":"Add the table of contents in Word. We couldn’t verify the headings, placement or page numbering.",
   "protected-layout":"Check tables with a custom layout. Their formatting was preserved.",
   "nested-table":"Check nested tables. Their formatting was preserved.",
 }
