@@ -16,6 +16,8 @@ Use independent expected values. Check saved XML and relationships in addition t
 
 ## Acceptance cases
 
+For cases requiring clean downloads or revisions, first unlock the synthetic session through the mock provider unless testing Stripe itself. Keep default tests offline. Never enable a test unlock endpoint in production.
+
 | Case | Action and pass condition |
 |---|---|
 | T01 | Open/save A–C with no edits. Reopen successfully, preserve invariants and inspect in Word without a repair prompt. Compare original and output renders for unexplained changes. |
@@ -26,11 +28,29 @@ Use independent expected values. Check saved XML and relationships in addition t
 | T06 | Upload D guides together. Verify tables, Polish text and provenance. Reject scanned-only, empty, corrupt and unsupported inputs. Warn on partial extraction. Verify AI resolves conflicts before formatting with visible sources and no user decision. Check F09 selected and textual standards against the sources, including 25.4 versus 25 mm margins, quotes, hanging indents, eligible table borders and Polish citation conventions. Keep manual checks out of the operation plan. |
 | T07 | Mock structure, requirements and initial conflict resolution. Test unknown roles, malformed output, chunk boundaries, conflicting sources and embedded unrelated instructions. Reject invented IDs and unvalidated operations. Preserve uncertain content with warnings. Check that later requests replace overlapping properties while retaining other rules. Compare standalone `apa7` with an explicit APA 7 request. Test a guide overriding a standard, a correction overriding that guide and partial border and cell overrides. Check initial and follow-up use, guide precedence, negative wording, provenance and visible table borders. Repeat with synthetic live OpenAI before release. |
 | T08 | Intentionally remove a paragraph, field, image or cell value in separate runs. Each must block download. Renderer failure cannot publish an unpreviewed candidate. No failed revision replaces a successful one. |
-| T09 | Confirm Formatting standard starts empty, can be cleared and accepts either APA 7 or Polish APA 7 without notes or guides. Check downloadable output, retained preset rules through a correction and absence of general APA reference panels. In browser upload A+B combined with conflicting guides. Check the full-page loader, original filename, stable job URL and suffixed Unicode download name. Reopen in a fresh tab after Undo and deny access in a separate profile or after deletion. Reach the first result at count 0 without manual formatting, conflict or role controls. Verify a separate follow-up request counter starting at 0/10, the local deadline, preview watermarks and the font warning. Compare original/result, zoom and navigate. Close the gallery after comparing the original and download the clean formatted PDF and match its hash to the formatted render. Request 12 pt body text and minimal table borders, then change body to 14 pt. Verify borders persist and count reaches 2. Cancel Undo, then confirm it. Check 12 pt, unchanged borders and count 2 after reload. A new caption change yields 3 without restoring 14 pt. Verify download hashes, analysis reuse, no history or redo and Undo disabled at the initial result. |
+| T09 | Confirm Formatting standard starts empty, can be cleared and accepts either APA 7 or Polish APA 7 without notes or guides. Check downloadable output, retained preset rules through a correction and absence of general APA reference panels. In browser upload A+B combined with conflicting guides. Check the full-page loader, original filename, stable job URL and suffixed Unicode download name. Reopen in a fresh tab after Undo and deny access in a separate profile or after deletion. Reach the first result at count 0 without manual formatting, conflict or role controls. Verify a separate follow-up request counter starting at 0/10, the local deadline, preview watermarks and the font warning. Compare original/result, zoom and navigate. Close the gallery after comparing the original, verify locked controls, complete payment and download the clean formatted PDF and match its hash to the formatted render. Request 12 pt body text and minimal table borders, then change body to 14 pt. Verify borders persist and count reaches 2. Cancel Undo, then confirm it. Check 12 pt, unchanged borders and count 2 after reload. A new caption change yields 3 without restoring 14 pt. Verify download hashes, analysis reuse, no history or redo and Undo disabled at the initial result. |
 | T10 | Reject malformed manuscripts and oversized inputs. Two anonymous sessions cannot read each other's artifacts. Verify 14-day expiry for new sessions and no extension of old deadlines. Test delete and expiry during queued, running and completed jobs. Assert data cleanup, no stale publication and no document text in logs. |
 | T11 | Start PostgreSQL empty, migrate, recover a crashed worker and retry. Publish once and count a successful follow-up once. Failed requests do not count. Restart and verify current result, undo availability and count persist. Reject stale or duplicate Undo requests. Accept the tenth correction, deduplicate its retry and reject an eleventh even after Undo. |
 | T12 | Open representative outputs in desktop Word, compare preview and Word pages, edit a heading and table, update existing and newly generated TOCs, verify their page numbers and refresh a Zotero citation in a disposable copy. Document fonts, versions, differences and remediation. A PDF screenshot alone cannot establish editability. |
 | T13 | Use synthetic Responses usage. Check Luna cache reads and writes without double counting, failed work, retry reuse, unknown costs, concurrent budget reservations and denial before dispatch. Look up a job and child revision with an operator key, expand steps in the browser, reject student credentials and remove detail on deletion while preserving anonymous totals. |
+| T14 | Verify server-watermarked previews and locked access over HTTP and in the browser. |
+| T15 | Verify checkout, payment confirmation, recovery and paid revisions. |
+| T16 | Verify refunds, isolation, expiry, deletion and deployment. |
+
+### T14 — Locked documents
+
+- Use A–C. Open both preview responses outside the app with no client scripts. Inspect every page, including landscape pages, plus thumbnails and zoomed tables. Verify visible marks baked into the images, readable text and borders, matching geometry and no embedded clean source. Check network responses for clean bytes. Force watermark failure and try a legacy session with no derivative. Neither may serve a clean preview.
+- Verify free report, comparison and deletion. Try both clean routes, a first follow-up, another initial submission with changed instructions, child retry and Undo directly while locked or pending. No file, job, provider call, usage reservation or counter change. Allow only an unchanged failed initial retry. Repeat after cancellation, failure and full refund.
+
+### T15 — One purchase
+
+- Check server prices and method eligibility in Stripe sandbox, including PLN BLIK and Przelewy24, cards, compatible Apple Pay and Google Pay devices and an eligible EUR local method. Verify double-click, cancellation, failure, pending and retry. Tamper with price and currency. No duplicate charge or premature unlock.
+- Test invalid signatures, forged returns, wrong order, mode, amount or currency, delayed success, duplicate and reordered events, restart and a closed browser. Reopen the bookmark. Exactly one verified purchase unlocks the correct session at 0/10. Compare clean DOCX and PDF hashes to the private artifacts. Repeat T09 and T11 through the tenth request and Undo without repurchase.
+
+### T16 — Payment lifecycle
+
+- Try another browser, another session and stale revision URLs. Verify no shared caching. Fully refund, replay success and check paid access remains revoked, including during an in-flight edit. Delete or expire during checkout. Late payment must be flagged for resolution without resurrecting content or extending deadlines.
+- Verify HTTPS webhook delivery and recovery, separation of test and live credentials, no production mock access, sanitized logs and no document content in checkout metadata. Record method, currency, device and outcome for each sandbox check.
 
 ### T09 — preview and revision page outcomes (P13u, P13w, P13x, P13y, P13z)
 
@@ -66,7 +86,7 @@ Compile a synthetic non-APA profile using the same version string as an APA prof
 
 ## Release gate
 
-All T01–T13 must pass on the release candidate with linked evidence, including T03 and manual checks. Run offline tests on ordinary changes. Use synthetic inputs for live OpenAI checks. Record unavailable tools or credentials as unverified, never as passes. Block release on unexplained content loss, repair prompts, broken supported tables, unauthorized access or preview/download mismatch. Disclose remaining renderer differences and unsupported layout rules.
+All T01–T16 must pass on the release candidate with linked evidence, including T03 and manual checks. Run offline tests on ordinary changes. Use synthetic inputs for live OpenAI checks. Record unavailable tools or credentials as unverified, never as passes. Block release on unexplained content loss, repair prompts, broken supported tables, unauthorized access or preview/download mismatch. Disclose remaining renderer differences and unsupported layout rules.
 
 ### T07 and T09 — Style inference and rule removal
 

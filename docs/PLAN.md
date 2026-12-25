@@ -4,29 +4,51 @@ Read [agent instructions](../AGENTS.md), [scope](MVP.md), [contracts and decisio
 
 ## Current handoff
 
-Updated 2026-12-25 against `b6b2b1e`. **P19 is complete locally.** LibreOffice Writer refreshed all five entries after a heading was renamed and moved to page 4. The saved DOCX reopened with one editable field and matching PDF destinations. See the [local checks](../README.md#editable-contents). Desktop Word and Zotero remain part of P22. No formal release checks promoted.
+Updated 2026-12-25. **P23 specifies the paid MVP. Payments and server-side protection are not implemented.** The current browser still receives a clean PDF and draws the watermark locally. Do not expose this build as a paid service. P19 is locally verified in Writer. Desktop Word and Zotero remain part of P22.
 
-Next start **P20** by checking Docker Compose and Linux renderer prerequisites from a clean setup.
+Follow the [implementation order](#implementation-order), starting with **P24**. Add a migration and offline tests for default-locked sessions and a single verified unlock. Prioritize P27 immediately after P24, before connecting Stripe. P20 can proceed independently. Confirm prices, currencies, refund terms and Stripe account readiness before enabling sales.
 
 ## Open tasks
 
-| ID | Task | Status | Depends on | Remaining work |
-|---|---|---|---|---|
-| P20 | Prepare VPS deployment | TODO | P13h | Verify Docker Compose and Linux rendering from a clean setup. |
-| P21 | Audit APA coverage | BLOCKED | P13k | The full APA Publication Manual is unavailable. |
-| P22 | Verify the release candidate | TODO | P16, P17, P18, P19, P20 | Run T01–T13 and record evidence for the candidate. |
+### Implementation order
+
+Work from top to bottom. IDs stay fixed when priorities change. P20 can start at any time before P30. P28 and P29 can proceed in parallel once P26 and P27 are complete.
+
+| Step | ID | Task | Status | Depends on | Remaining work |
+|---|---|---|---|---|---|
+| 1 | P24 | Persist orders and access | TODO | P23 | Add provider adapter, mock, migrations, pricing configuration and atomic session access checks. |
+| 2 | P27 | Protect preview and paid operations | TODO | P23, P24 | Verify server-rendered watermarks, separate clean routes and enforce locks with a mock payment provider. |
+| 3 | P25 | Create Stripe Checkout Sessions | TODO | P24 | Verify hosted checkout, supported currencies, methods and safe retry. |
+| 4 | P26 | Confirm payment and recover interrupted checkout | TODO | P25 | Verify signed events, reconcile status and unlock once. |
+| 5 | P28 | Connect checkout to the results page | TODO | P26, P27 | Verify locked, pending, cancelled, failed and paid journeys on desktop and mobile. |
+| 6 | P29 | Handle refunds and payment support | TODO | P26, P27 | Test revocation, late payments and operator reconciliation. |
+| 7 | P20 | Prepare VPS deployment | TODO | P13h | Verify Docker Compose and Linux rendering from a clean setup. |
+| 8 | P30 | Verify Stripe deployment | TODO | P20, P28, P29 | Exercise sandbox checkout over HTTPS and record production readiness. |
+| 9 | P22 | Verify the release candidate | TODO | P16, P17, P18, P19, P20, P30 | Run T01–T16 and record evidence for the candidate. |
 
 ### Completion criteria
 
-- **P18 · Title page (F04, T02, T09, T12).** Reproduce the 2026-12-20 failure with a short unstyled title followed by an introduction. Preserve title content and typography, allow page setup and display the reminder. Check missing, existing and ambiguous boundaries in DOCX, PDF and the browser. Avoid duplicate breaks. Required before release.
-- **P19 · Contents (T05, T12).** Use heading levels 1–3 for an explicit note or guide request. Preserve existing and manual contents, warn on ambiguity and prevent duplicates. Validate the field, verify PDF page numbers and refresh in LibreOffice Writer locally. Repeat in desktop Word for P22.
+- **P24 · Access (T10, T14, T15).** Prove new and migrated sessions default to locked, order retries are idempotent and a verified purchase unlocks exactly one live session. Keep all ten requests available at unlock.
+- **P27 · Delivery (T03, T08–T11, T14).** Implement D29. Replace canvas stamping and the shared PDF route. Migrate browser and API tests to separate preview and clean downloads. Prove locked operations cannot queue work or leak clean files.
+- **P25–P26 · Stripe (T15).** P25 must create one server-priced checkout per active attempt with eligible local methods. P26 must verify signatures, reconcile delayed events and recover a paid session after interruption. Test each adapter path offline.
+- **P28–P29 · Student and support flows (T09, T14–T16).** P28 must show price, expiry, locked controls and recoverable status. P29 must prove full refunds revoke access and document resolution of duplicate or late charges without restoring deleted content.
 - **P20 · Deployment (T01–T11, T13).** Document startup, limits, isolation, expiry, provider disclosure and error handling. Verify Linux fonts and rendering, build failure fixture E and link automated clean-run evidence.
+- **P30 · Launch checks (T15–T16).** Record sandbox evidence for each required method, HTTPS and webhook recovery. Document configuration, key separation, rollback and support in README. Verify account activation, approved prices, payout setup, customer terms and refund disclosures before sales. No live charge required.
+- **P22 · Release (T01–T16).** Check the release build with synthetic live OpenAI requests, desktop Word and Zotero. Compare previews and downloads, record limitations and complete the release record. Do not release with unverified required cases.
+
+### Blocked work outside the release sequence
+
+| ID | Task | Status | Depends on | Blocker |
+|---|---|---|---|---|
+| P21 | Audit APA 7 and Polish APA 7 formatting rules | BLOCKED | P13k | The full APA Publication Manual (7th edition) is unavailable. |
+
+Both presets already exist. P21 checks what they cover and where students still need to make manual changes. P22 can proceed without this audit. Full APA compliance remains unverified.
+
 - **P21 · Standards (F09, T06).** Obtain the full manual and compare both current APA profiles and their guidance clause by clause. Check gaps identified in the earlier v2 review against the current catalog (v5 at handoff). Implement missing supported rules and document exceptions. The public checklist alone cannot establish full compliance.
-- **P22 · Release (T01–T13).** Check the release build with synthetic live OpenAI requests, desktop Word and Zotero. Compare previews and downloads, record limitations and complete the release record. Do not release with unverified required cases.
 
 ### Tracking rules
 
-Use the next unused number (currently P23) for each new task. Keep IDs stable when priorities change. Give separately verifiable work its own row. Use a heading for a group of related tasks. Keep one ACTIVE row per agent. A TODO row is ready when its dependencies are DONE. Record the exact obstacle for BLOCKED work. Move a row to completed work only when its exit criteria have evidence. Update the handoff and append a dated log entry each session.
+Use the next unused number (currently P31) for each new task. Keep IDs stable when priorities change. Give separately verifiable work its own row. Keep open tasks in implementation order and list blocked work separately. Keep one ACTIVE row per agent. A TODO row is ready when its dependencies are DONE. Record the exact obstacle for BLOCKED work. Move a row to completed work only when its exit criteria have evidence. Update the handoff and append a dated log entry each session.
 
 Older references map to the current IDs as follows. P13aa → P16, P13m → P17, P13v → P18, P13j → P19, P14 → P20, P13l → P21 and P15 → P22. Earlier completed tasks retain their original IDs. The session log records status at the time of each entry.
 
@@ -44,11 +66,15 @@ Record outcomes per case as PASS, FAIL, BLOCKED or NOT RUN. Link the candidate r
 | T10, T11 — isolation, expiry and recovery | NOT RUN | — |
 | T12 — Word and Zotero | NOT RUN | — |
 | T13 — usage and spending limits | NOT RUN | — |
+| T14 — server previews and locked access | NOT RUN | — |
+| T15 — checkout and unlock | NOT RUN | — |
+| T16 — payment lifecycle and deployment | NOT RUN | — |
 
 ## Completed work
 
 | ID | Status | Depends on | Deliverable and exit criteria | Evidence |
 |---|---|---|---|---|
+| P23 | DONE | P19 | Defined zero locked edits, paid access and protected delivery. | MVP, D29, T14–T16 and 2026-12-25 planning log |
 | P01 | DONE | — | Bootstrap pnpm TypeScript workspace, minimal core and DOCX modules, offline Vitest, type checks, local artifact and secret ignores. Pin tool versions and document verified setup/test commands. | packages/, tests/workspace.test.ts, README.md, 2026-12-17 log |
 | P02 | DONE | P01 | Build synthetic A–C fixtures. Compare library and selective OOXML edits on no-op, paragraph font and visible grid-to-minimal changes. Record automated T01, T03, T04 subset and D01 decision with reproducible commands. Track desktop verification separately in P22. | [Comparison](evidence/P02.md), D01 |
 | P03 | DONE | P02 | Define shared schemas for stable IDs, roles, source locations, rules, conflicts, capability flags, operations and revision states. Test invalid targets, absent/false/zero and deterministic planning in T02, T07. | packages/core/src, tests/contracts.test.ts, D02, 2026-12-17 log |
@@ -88,6 +114,11 @@ Record outcomes per case as PASS, FAIL, BLOCKED or NOT RUN. Link the candidate r
 | P18 | DONE | P13q | Separate leading title pages, preserve layout and check revisions in DOCX, PDF, Chromium and LibreOffice Writer. | `0ff37fe`, D27, tests/title-writer.integration.ts and 2026-12-22 logs. Desktop Word remains in P22. |
 | P19 | DONE | P13i | Generate one requested editable TOC, preserve existing contents, check PDF destinations and refresh after editing in Writer. | `b6b2b1e`, D28, tests/toc-writer.integration.ts and 2026-12-24 and 2026-12-25 logs. Desktop Word remains in P22. |
 | P17 | DONE | P13k | Verify live structure across chunks, native heading depth, chapter and prose targeting, post-heading indentation, uncertain content and follow-up reuse. | tests/structure.live.test.ts, tests/{openai,summary}.test.ts, 2026-12-22 P17 live and offline logs |
+
+### Completed title page and contents criteria
+
+- **P18 · Title page (F04, T02, T09, T12).** Reproduce the 2026-12-20 failure with a short unstyled title followed by an introduction. Preserve title content and typography, allow page setup and display the reminder. Check missing, existing and ambiguous boundaries in DOCX, PDF and the browser. Avoid duplicate breaks. Required before release.
+- **P19 · Contents (T05, T12).** Use heading levels 1–3 for an explicit note or guide request. Preserve existing and manual contents, warn on ambiguity and prevent duplicates. Validate the field, verify PDF page numbers and refresh in LibreOffice Writer locally. Repeat in desktop Word for P22.
 
 ## Session log
 
@@ -423,3 +454,14 @@ Append a short entry for every working session. Keep the latest actionable state
 - Used LibreOffice Writer as requested for the local P19 check, following P18. Updated tests/toc-writer.integration.ts, README.md, docs/ACCEPTANCE.md and docs/PLAN.md. Application code is unchanged.
 - `/Applications/LibreOffice.app/Contents/MacOS/soffice --version` reported 26.8.3.1. Native `node --test tests/toc-writer.integration.ts` passed with fontconfig cache warnings. Writer recognized a single three-level index. Initial PDF entries matched pages 2, 3, 3, 3 and 3. Renamed Bibliografia to Literatura, forced a page break before it, updated the index and saved DOCX. Verified one field, two visible occurrences of the new heading and no old heading. Reopened in Writer and verified the four-page PDF entries against the heading text and destinations on pages 2, 3, 3, 3 and 4.
 - `pnpm check` passed type checking and 258 offline tests. Three paid tests remained disabled. Reviewed the diff and ran `git diff --check` and `git diff --cached --check`. No new browser or API run for this test-only change. Word may paginate differently. Desktop Word and Zotero remain unverified for P22 and T12 remains NOT RUN. Next check P20 Linux deployment prerequisites.
+
+### 2026-12-25 — P23 paid MVP planning
+
+- Updated docs/PLAN.md, docs/MVP.md, docs/ARCHITECTURE.md and docs/ACCEPTANCE.md. Added P24–P30 and made T14–T16 mandatory for P22. Locked documents have zero follow-ups. No price selected.
+- Inspected apps/web/{Preview,main}.tsx, packages/server/src/api.ts and tests/browser.integration.ts. The canvas mark leaves clean preview bytes accessible. D29 replaces this design. Next implement P24 before protecting routes in P27.
+- Reviewed `git diff -- docs` and ran `git diff --check`. Documentation only. Application tests, Stripe sandbox and release cases skipped because the new behavior is still planned.
+
+### 2026-12-25 — Implementation order
+
+- Reordered open work and completion criteria in docs/PLAN.md. Kept IDs, dependencies and statuses unchanged. P21 remains blocked outside the release sequence. Next start P24 with locked-session migration tests.
+- Reviewed `git diff -- docs/PLAN.md` and ran `git diff --check`. Checked dependency order with Python. Application tests skipped for documentation-only changes. Clean preview bytes remain exposed until P27.

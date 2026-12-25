@@ -10,8 +10,8 @@ A student supplies one existing DOCX and formatting requirements. The service re
 | Instructions | Zero or more DOCX, text-based PDF or TXT files, optionally combined with notes and a preset. No RTF or OCR. Preserve filename and source location for extracted rules. |
 | Notes | Free text, including Polish and English. Treat instructions as formatting preferences only. |
 | Presets | Use a catalog of optional rule configurations. Initially offer APA 7 and Polish APA 7 with no selection by default. Without a selected or requested profile apply only supplied rules. A selection alone suffices with a DOCX. Accept explicit standards in text or guides as well. Treat a standalone `apa7` note as an explicit APA 7 request, initially or on follow-up. Document supported rules and sources. |
-| Preview | Page-by-page browser preview of the selected revision, zoom, navigation and original/formatted switch. Overlay a translucent FormatMyWork.com watermark above the content in both browser views and thumbnails. |
-| Download | Offer the current validated formatted DOCX and matching PDF without watermarks. Student can delete the session. |
+| Preview | Page-by-page browser preview of the selected revision, zoom, navigation and original/formatted switch. The server embeds a visible translucent FormatMyWork.com watermark into every page of both previews, including thumbnails. |
+| Download | After payment offer the current validated formatted DOCX and matching PDF without watermarks. Deletion remains free. |
 
 ## Student journey
 
@@ -20,9 +20,17 @@ A student supplies one existing DOCX and formatting requirements. The service re
 3. Analyze requirements and document structure independently. Cover the page with a progress indicator during processing and restore controls on failure. Show the original filename during processing and above the preview. Once queued, offer a stable bookmark in the address bar that opens the current result in the same browser profile until deletion or expiry. Classify logical blocks without physically splitting the document.
 4. AI resolves initial requirements together before formatting. Show verified outcomes, grouped rule sources and actionable limitations. No manual formatting controls, role corrections, conflict prompts or warning approvals.
 5. Apply supported changes to a copy, verify integrity, render and display the result. Show what changed and what could not be verified. Block release on unexplained content differences, unreadable output or failed rendering.
-6. Accept changes in natural language only. Regenerate from the immutable original using the updated requirements. Keep the current result available if an adjustment fails.
+6. Unlock one manuscript session through Stripe Checkout. After payment accept changes in natural language only. Regenerate from the immutable original using the updated requirements. Keep the current result available if an adjustment fails.
 7. Offer Undo instead of history. Confirm with “Undo the latest change? All changes from your last request will be lost. Your change count will stay the same.” Cancel keeps the current result. Undo restores the previous successful result and its requirements. There is no redo. Disable Undo at the initial result.
-8. Download the current validated result with `_formatMyWork_rev1` before either extension for the first version and increasing numbers for successful adjustments or delete the session. Explain that PDF fonts and page breaks can differ from Word. Display the local expiry date and time beside the correction count. New sessions and their bookmarks expire 14 days after session creation.
+8. After unlocking, download the current validated result with `_formatMyWork_rev1` before either extension for the first version and increasing numbers for successful adjustments or delete the session. Explain that PDF fonts and page breaks can differ from Word. Display the local expiry date and time beside the correction count. New sessions and their bookmarks expire 14 days after session creation.
+
+## One-time payment per manuscript
+
+- Show the price, currency, included edits and expiry before upload and again before checkout. The initial formatting, report, both watermarked previews and deletion are free. Only offer checkout for a validated result.
+- Locked documents allow **zero follow-up requests**. Disable editing, Undo and clean downloads and explain how to unlock them. Enforce the same restrictions on the server. A retry of a failed initial job may only reuse its original inputs.
+- Offer Stripe-hosted Checkout with cards, Apple Pay and Google Pay where eligible. Offer BLIK in PLN, Przelewy24 and eligible regional methods such as iDEAL/Wero, Bancontact and MB WAY in EUR. Configure prices per currency before sale.
+- Pending, cancelled and failed payments remain locked. Show status and allow safe recovery without a second purchase. Verified payment unlocks both clean downloads and all ten follow-ups across revisions and Undo. Keep the existing same-browser access and original 14-day deadline. Returning from checkout must not grant access by itself.
+- A full refund revokes paid access. Deletion and expiry remain final even if confirmation arrives late. Explain access limits, support and refund terms before payment.
 
 ## Preview and revision page
 
@@ -87,4 +95,4 @@ Operators can inspect estimated AI spend by UTC day, document, revision, attempt
 
 ## Deferred
 
-Later releases may include section-specific numbering from the introduction, Roman front matter, numbering conversion, mirrored layouts, table resizing, repeating complex multirow headers, caption creation, citation conversion, text cleanup, university templates and other file formats. Accounts, billing, subscriptions, OCR, full document editing and manual review services are outside the MVP.
+Later releases may include section-specific numbering from the introduction, Roman front matter, numbering conversion, mirrored layouts, table resizing, repeating complex multirow headers, caption creation, citation conversion, text cleanup, university templates and other file formats. Accounts, recurring billing, subscriptions, OCR, full document editing and manual review services are outside the MVP.
