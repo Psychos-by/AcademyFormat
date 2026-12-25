@@ -4,9 +4,9 @@ Read [agent instructions](../AGENTS.md), [scope](MVP.md), [contracts and decisio
 
 ## Current handoff
 
-Updated 2026-12-25. **P23 specifies the paid MVP. Payments and server-side protection are not implemented.** The current browser still receives a clean PDF and draws the watermark locally. Do not expose this build as a paid service. P19 is locally verified in Writer. Desktop Word and Zotero remain part of P22.
+Updated 2026-12-25. **P24 is complete at the storage and payment adapter boundary. Start P27 next.** Existing HTTP routes still serve clean bytes and allow unpaid edits. Do not offer paid service. Stripe and sale prices remain unconfigured.
 
-Follow the [implementation order](#implementation-order), starting with **P24**. Add a migration and offline tests for default-locked sessions and a single verified unlock. Prioritize P27 immediately after P24, before connecting Stripe. P20 can proceed independently. Confirm prices, currencies, refund terms and Stripe account readiness before enabling sales.
+Begin with a locked synthetic session and failing direct HTTP tests for clean downloads and edits. Use tests/fixtures/payment.ts to unlock paid cases. Check access inside each protected transaction. Follow D29 for separate worker-generated previews. Keep P25 after P27. P20 can proceed independently.
 
 ## Open tasks
 
@@ -16,15 +16,14 @@ Work from top to bottom. IDs stay fixed when priorities change. P20 can start at
 
 | Step | ID | Task | Status | Depends on | Remaining work |
 |---|---|---|---|---|---|
-| 1 | P24 | Persist orders and access | TODO | P23 | Add provider adapter, mock, migrations, pricing configuration and atomic session access checks. |
-| 2 | P27 | Protect preview and paid operations | TODO | P23, P24 | Verify server-rendered watermarks, separate clean routes and enforce locks with a mock payment provider. |
-| 3 | P25 | Create Stripe Checkout Sessions | TODO | P24 | Verify hosted checkout, supported currencies, methods and safe retry. |
-| 4 | P26 | Confirm payment and recover interrupted checkout | TODO | P25 | Verify signed events, reconcile status and unlock once. |
-| 5 | P28 | Connect checkout to the results page | TODO | P26, P27 | Verify locked, pending, cancelled, failed and paid journeys on desktop and mobile. |
-| 6 | P29 | Handle refunds and payment support | TODO | P26, P27 | Test revocation, late payments and operator reconciliation. |
-| 7 | P20 | Prepare VPS deployment | TODO | P13h | Verify Docker Compose and Linux rendering from a clean setup. |
-| 8 | P30 | Verify Stripe deployment | TODO | P20, P28, P29 | Exercise sandbox checkout over HTTPS and record production readiness. |
-| 9 | P22 | Verify the release candidate | TODO | P16, P17, P18, P19, P20, P30 | Run T01–T16 and record evidence for the candidate. |
+| 1 | P27 | Protect preview and paid operations | TODO | P23, P24 | Verify server-rendered watermarks, separate clean routes and enforce locks with a mock payment provider. |
+| 2 | P25 | Create Stripe Checkout Sessions | TODO | P24 | Verify hosted checkout, supported currencies, methods and safe retry. |
+| 3 | P26 | Confirm payment and recover interrupted checkout | TODO | P25 | Verify signed events, reconcile status and unlock once. |
+| 4 | P28 | Connect checkout to the results page | TODO | P26, P27 | Verify locked, pending, cancelled, failed and paid journeys on desktop and mobile. |
+| 5 | P29 | Handle refunds and payment support | TODO | P26, P27 | Test revocation, late payments and operator reconciliation. |
+| 6 | P20 | Prepare VPS deployment | TODO | P13h | Verify Docker Compose and Linux rendering from a clean setup. |
+| 7 | P30 | Verify Stripe deployment | TODO | P20, P28, P29 | Exercise sandbox checkout over HTTPS and record production readiness. |
+| 8 | P22 | Verify the release candidate | TODO | P16, P17, P18, P19, P20, P30 | Run T01–T16 and record evidence for the candidate. |
 
 ### Completion criteria
 
@@ -74,6 +73,7 @@ Record outcomes per case as PASS, FAIL, BLOCKED or NOT RUN. Link the candidate r
 
 | ID | Status | Depends on | Deliverable and exit criteria | Evidence |
 |---|---|---|---|---|
+| P24 | DONE | P23 | Persist orders, validate server prices, default to locked and grant ten edits once per verified purchase. | D30, migration 007 and 2026-12-25 PostgreSQL tests |
 | P23 | DONE | P19 | Defined zero locked edits, paid access and protected delivery. | MVP, D29, T14–T16 and 2026-12-25 planning log |
 | P01 | DONE | — | Bootstrap pnpm TypeScript workspace, minimal core and DOCX modules, offline Vitest, type checks, local artifact and secret ignores. Pin tool versions and document verified setup/test commands. | packages/, tests/workspace.test.ts, README.md, 2026-12-17 log |
 | P02 | DONE | P01 | Build synthetic A–C fixtures. Compare library and selective OOXML edits on no-op, paragraph font and visible grid-to-minimal changes. Record automated T01, T03, T04 subset and D01 decision with reproducible commands. Track desktop verification separately in P22. | [Comparison](evidence/P02.md), D01 |
@@ -465,3 +465,14 @@ Append a short entry for every working session. Keep the latest actionable state
 
 - Reordered open work and completion criteria in docs/PLAN.md. Kept IDs, dependencies and statuses unchanged. P21 remains blocked outside the release sequence. Next start P24 with locked-session migration tests.
 - Reviewed `git diff -- docs/PLAN.md` and ran `git diff --check`. Checked dependency order with Python. Application tests skipped for documentation-only changes. Clean preview bytes remain exposed until P27.
+
+### 2026-12-25 — P24 migration
+
+- Added packages/persistence/migrations/007.sql and registered it in packages/persistence/src/index.ts. Reviewed the migration fixture in tests/persistence.integration.ts. After sandbox shared memory denial, `node --test tests/persistence.integration.ts` passed 10/10 outside the sandbox with a private PostgreSQL cluster. Migration retained the previous deadline and counter. Next verify concurrent orders and unlocks.
+
+
+### 2026-12-25 — P24 order and access verification
+
+- Committed the prior planning work as `6a99485`. Added order and access transactions in packages/persistence/src/index.ts, packages/server/src/payments.ts, tests/fixtures/payment.ts and tests/payments.integration.ts. Documented test setup in README.md and access decisions in docs/ARCHITECTURE.md.
+- `pnpm check` passed type checking and 258 tests, skipping three opt-in live OpenAI cases. `node --test tests/persistence.integration.ts tests/payments.integration.ts` passed 17/17 outside the sandbox. Verified concurrent reservations and confirmations, mismatch rejection, isolated access, restart, ten successful edits, rejection of an eleventh after replay and late payments after deletion or expiry. Reviewed the diff and ran `git diff --cached --check`.
+- HTTP, rendering and browser checks deferred to P27 because these paths remain unchanged. Stripe sandbox and release cases await their adapters and deployment. Next test locked HTTP routes before connecting access checks. Clean previews still leak.

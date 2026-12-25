@@ -7,6 +7,10 @@ import { Pool, type PoolClient, type PoolConfig } from "pg"
 import { z } from "zod"
 import { Assignment, Operation, Rule, StableId } from "@academy/core"
 
+export type Order = {
+  id:string, mode:"mock"|"test"|"live", currency:"PLN"|"EUR", amount:number
+}
+
 type Report = Record<string,unknown>
 const cacheKey = z.string().min(1).max(256)
 const filename = z.string().min(1).max(255).regex(/^[^\x00-\x1f/\\]+$/)
@@ -77,7 +81,7 @@ export class Store {
   }
 
   async migrate() {
-    const migrations = await Promise.all(["001","002","003","004","005","006"].map(version =>
+    const migrations = await Promise.all(["001","002","003","004","005","006","007"].map(version =>
       readFile(new URL("../migrations/"+version+".sql", import.meta.url), "utf8")))
     await this.#transaction(async db => {
       await db.query("SELECT pg_advisory_xact_lock(780015)")
@@ -171,6 +175,54 @@ export class Store {
   async authorize(credential: string) {
     required((await this.#db.query(`SELECT 1 FROM sessions WHERE credential_hash=$1 AND ${live}`,
       [hash(credential)])).rows[0])
+  }
+
+  hasAccess(credential:string, mode:Order["mode"]) {
+    return this.#transaction(async db => {
+      const owner = await this.#owner(db,credential)
+      return (await db.query(`
+        SELECT 1 FROM sessions s JOIN payment_orders o ON o.session_id=s.id
+        WHERE s.id=$1 AND ${live} AND o.state='paid' AND o.mode=$2`,[owner,mode])).rowCount === 1
+    })
+  }
+
+  reserveOrder(credential:string, price:Omit<Order,"id">) {
+    return this.#transaction(async db => {
+      const owner = await this.#owner(db,credential)
+      // A retry keeps the original quote even across server price changes.
+      return required((await db.query<Order>(`
+        INSERT INTO payment_orders(session_id,mode,currency,amount)
+        SELECT s.id,$2,$3,$4 FROM sessions s JOIN revisions r ON r.id=s.current_id
+        WHERE s.id=$1 AND ${live} AND r.state='READY'
+        ON CONFLICT (session_id) WHERE state IN ('open','paid')
+        DO UPDATE SET amount=payment_orders.amount
+        WHERE payment_orders.state='open' AND payment_orders.currency=$3 AND payment_orders.mode=$2
+        RETURNING id,mode,currency,amount`,[owner,price.mode,price.currency,price.amount])).rows[0])
+    })
+  }
+
+  // Only for the server adapter's verified, fully paid and unrefunded snapshot.
+  recordPurchase(order:Order, paymentId:string) {
+    return this.#transaction(async db => {
+      // Lock session before order, in the same order as checkout and deletion.
+      await db.query(`SELECT s.id FROM sessions s JOIN payment_orders o ON o.session_id=s.id
+        WHERE o.id=$1 FOR UPDATE OF s`,[order.id])
+      const row = required((await db.query<{session_id:string|null,state:string,payment_id:string|null}>(`
+        SELECT session_id,state,payment_id FROM payment_orders
+        WHERE id=$1 AND mode=$2 AND currency=$3 AND amount=$4 FOR UPDATE`,
+        [order.id,order.mode,order.currency,order.amount])).rows[0])
+      if (row.state !== "open") {
+        if (row.payment_id !== paymentId) throw Error("Conflicting payment")
+        return "duplicate"
+      }
+      // Start the purchased allowance once, including for previously free sessions.
+      const granted = await db.query(`UPDATE sessions SET change_count=0
+        WHERE id=$1 AND ${live} AND current_id IS NOT NULL`,[row.session_id])
+      const state = granted.rowCount ? "paid" : "review"
+      await db.query("UPDATE payment_orders SET state=$2,payment_id=$3 WHERE id=$1",
+        [order.id,state,paymentId])
+      return state
+    })
   }
 
   async #guides(db:PoolClient, owner:string, ids:string[]) {

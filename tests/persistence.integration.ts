@@ -3,7 +3,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { mkdtempSync, rmSync, readdirSync, writeFileSync } from "node:fs"
+import { mkdtempSync, rmSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { Store, type Settings } from "../packages/persistence/src/index.ts"
 
@@ -33,10 +33,25 @@ test("T10 and T11 storage, lease recovery and restart", async t => {
   run("initdb","-D",data,"-U","academy","--auth-local=trust","--auth-host=reject","--no-locale","-E","UTF8")
   pg("start","-o",`-k ${temp} -h '' -p 5432`)
   started = true
-  await Promise.all([store.migrate(), store.migrate()])
-  assert.equal(sql("SELECT count(*) FROM migrations"),"6")
+  await t.test("P24 locks pre-payment sessions without changing usage or expiry", async () => {
+    sql("CREATE TABLE migrations (version int PRIMARY KEY)")
+    for (let version=1; version<=6; version++) {
+      const file = new URL(`../packages/persistence/migrations/00${version}.sql`,import.meta.url)
+      sql(readFileSync(file,"utf8") + `\nINSERT INTO migrations VALUES (${version})`)
+    }
+    const legacy = await store.createSession()
+    sql("UPDATE sessions SET change_count=3, expires_at=now()+interval '1 hour'")
+    const deadline = sql("SELECT expires_at FROM sessions")
+    await Promise.all([store.migrate(), store.migrate()])
+    assert.equal(sql("SELECT count(*) FROM migrations"),"7")
+    assert.equal(await store.hasAccess(legacy,"mock"),false)
+    assert.equal(sql("SELECT expires_at FROM sessions"),deadline)
+    assert.equal((await store.status(legacy)).changeCount,3)
+    await store.revoke(legacy)
+  })
   const a = await store.createSession()
   const b = await store.createSession()
+  assert.equal(await store.hasAccess(a,"mock"),false)
   await store.upload(a,"original",original)
   await assert.rejects(store.upload(a,"original",result))
   await store.upload(b,"original",original)
