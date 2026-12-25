@@ -1,5 +1,6 @@
+import { createHmac } from "node:crypto"
 import { expect,test } from "vitest"
-import { stripeCheckout } from "../packages/server/src/stripe.ts"
+import { stripeCheckout, stripeSettlement, verifyEvent } from "../packages/server/src/stripe.ts"
 import type { CheckoutAttempt } from "../packages/server/src/payments.ts"
 
 const key = "sk_test_synthetic"
@@ -93,4 +94,106 @@ test("P25 never sends live or inconsistent requests",async()=>{
   await expect(provider.retrieve(attempt)).rejects.toThrow()
   await expect(provider.retrieve({...saved,checkoutId:"../other"})).rejects.toThrow()
   expect(calls).toBe(0)
+})
+
+const charge = {
+  id:"ch_example",object:"charge",status:"succeeded",payment_intent:"pi_example",livemode:false,
+  paid:true,captured:true,amount:1234,currency:"pln",amount_captured:1234,amount_refunded:0,refunded:false,
+}
+const intent = {
+  id:charge.payment_intent,object:"payment_intent",livemode:false,amount:1234,currency:"pln",
+  status:"succeeded",amount_received:1234,latest_charge:charge,
+}
+const complete = {...session,url:null,status:"complete",payment_status:"paid",payment_intent:intent}
+const lookup = (raw:unknown)=>stripeSettlement(key,async()=>Response.json(raw))(saved)
+
+test("P26 settlement reads the latest charge and validates full versus partial refunds",async()=>{
+  const requests:Request[] = []
+  const read = stripeSettlement(key,async(input,init)=>{
+    requests.push(new Request(input,init))
+    return Response.json(complete)
+  })
+  const {returnUrl,...durable} = saved
+  expect(await read(durable)).toEqual({status:"paid",paymentId:intent.id})
+  expect(requests[0]?.url).toBe(endpoint+"/"+id+"?expand[]=payment_intent.latest_charge")
+  expect(requests[0]?.method).toBe("GET")
+  expect(requests[0]?.headers.get("Authorization")).toBe("Bearer "+key)
+  expect(requests[0]?.redirect).toBe("error")
+  for (const amount_refunded of [1,1234]) {
+    const refunded = amount_refunded===1234
+    const latest_charge = {...charge,amount_refunded,refunded}
+    expect(await lookup({...complete,payment_intent:{...intent,latest_charge}}))
+      .toEqual({status:refunded?"refunded":"paid",paymentId:intent.id})
+  }
+})
+
+test("P26 unpaid states cannot provide a purchase reference",async()=>{
+  expect(await lookup(session)).toEqual({status:"open"})
+  expect(await lookup({...session,status:"expired"})).toEqual({status:"expired"})
+  const unpaid = {...complete,payment_status:"unpaid"}
+  expect(await lookup({...unpaid,payment_intent:null})).toEqual({status:"pending"})
+  for (const status of ["processing","requires_payment_method","canceled"]) {
+    const payment_intent = {...intent,status,amount_received:0,latest_charge:null}
+    expect(await lookup({...unpaid,payment_intent})).toEqual({status:status==="processing"?"pending":"failed"})
+  }
+})
+
+test("P26 rejects inconsistent sessions, intents and charges without exposing provider diagnostics",async()=>{
+  const reject = (patch:object)=>expect(lookup({...complete,...patch})).rejects.toThrow(/^Checkout unavailable$/)
+  for (const patch of [
+    {id:"cs_test_other"},{livemode:true},{mode:"subscription"},{amount_total:1},{currency:"eur"},
+    {metadata:{}},{client_reference_id:"other"},{expires_at:0},{status:"expired"},{payment_status:"unpaid"},
+    {payment_intent:null},{payment_intent:intent.id},
+  ]) await reject(patch)
+  for (const patch of [
+    {status:"processing"},{livemode:true},{id:"pi_other"},{amount_received:1},{amount:1},
+    {currency:"eur"},{latest_charge:null},{latest_charge:charge.id},
+  ]) await reject({payment_intent:{...intent,...patch}})
+  for (const patch of [
+    {payment_intent:"pi_other"},{amount:1},{currency:"eur"},{livemode:true},{amount_captured:1},
+    {captured:false},{paid:false},{status:"pending"},{amount_refunded:-1},{amount_refunded:1235},
+    {refunded:true},{amount_refunded:1234},{amount_refunded:null},
+  ]) await reject({payment_intent:{...intent,latest_charge:{...charge,...patch}}})
+  expect(()=>stripeSettlement("sk_live_test")).toThrow()
+  let calls = 0
+  const read = stripeSettlement(key,async()=>{calls++;return Response.json(complete)})
+  await expect(read({...saved,mode:"live"})).rejects.toThrow()
+  await expect(read({...saved,checkoutId:"../other"})).rejects.toThrow()
+  expect(calls).toBe(0)
+})
+
+const secret = "whsec_synthetic"
+const event = {
+  object:"event",id:"evt_example",livemode:false,type:"checkout.session.completed",data:{object:complete},
+}
+const now = Math.floor(Date.now()/1000)
+function sign(body:Buffer,time=now) {
+  return "t="+time+",v1="+createHmac("sha256",secret).update(time+".").update(body).digest("hex")
+}
+
+test("P26 extracts only lookup keys from authenticated event bytes, including rotated signatures",()=>{
+  function verify(value:unknown) {
+    const body = Buffer.from(JSON.stringify(value,null,2))
+    return verifyEvent(body,"v1="+"0".repeat(64)+", "+sign(body)+",v0=ignored,payload=unknown",secret)
+  }
+  for (const type of ["completed","expired","async_payment_failed","async_payment_succeeded"])
+    expect(verify({...event,type:"checkout.session."+type}))
+      .toEqual({eventId:event.id,attemptId:attempt.attemptId,checkoutId:id})
+  expect(verify({...event,type:"charge.refunded",data:{object:charge}}))
+    .toEqual({eventId:event.id,chargePaymentId:intent.id})
+  expect(verify({...event,type:"payment_intent.succeeded"})).toBeUndefined()
+  for (const patch of [{livemode:true},{id:"bad"},{data:{object:{...complete,metadata:{}}}}])
+    expect(()=>verify({...event,...patch})).toThrow(/^Invalid Stripe event$/)
+})
+
+test("P26 rejects stale, future, ambiguous, malformed and forged webhook signatures",()=>{
+  const body = Buffer.from(JSON.stringify(event))
+  const valid = sign(body)
+  for (const header of [
+    "",valid+",t="+now,valid.replace("v1=","v0="),valid+"zz",sign(body,now-310),sign(body,now+310),
+    sign(Buffer.from(JSON.stringify(event,null,2))),
+  ]) expect(()=>verifyEvent(body,header,secret)).toThrow(/^Invalid Stripe event$/)
+  expect(()=>verifyEvent(body,valid,"whsec_wrong")).toThrow()
+  const malformed = Buffer.from("private diagnostic")
+  expect(()=>verifyEvent(malformed,sign(malformed),secret)).toThrow(/^Invalid Stripe event$/)
 })

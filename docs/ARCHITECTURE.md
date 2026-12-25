@@ -332,3 +332,15 @@ Serialize attempt selection on the live owner and order. Release database locks 
 Cap checkout lifetime at one hour and the manuscript deadline. Require more than 31 minutes remaining for a new attempt to accommodate [Stripe's 30-minute minimum](https://docs.stripe.com/api/checkout/sessions/create) and request latency. For a missing provider ID, stop POST retries 22 hours after the fixed expiry, at most 23 hours after reservation. This leaves a margin before Stripe may prune the key. An unresolved attempt then needs reconciliation. Keep the sandbox account stable and preserve request parameters across retries.
 
 Use the versioned Stripe REST adapter with adaptive pricing disabled. Filter eligible methods dynamically by currency. Only standard Stripe-hosted URLs and test keys are supported. P30 must verify sandbox availability and payment methods on real devices before any production rollout.
+
+## D33 — Payment reconciliation, 2026-12-25
+
+Use the untouched JSON bytes for [Stripe signature verification](https://docs.stripe.com/webhooks/signature). Treat an authenticated event as a lookup hint. Retrieve the Checkout Session with its expanded PaymentIntent and latest charge. Match the durable order and attempt even after deletion removes the bookmark. A verified event can bind an ID lost after a POST. Use the same lookup on an authenticated bookmark check to recover missed confirmation. Never accept payment state from the browser.
+
+Migration 010 records the event ID, attempt outcome and access decision in one transaction. Fetch Stripe data before locking the session, order and attempt. A full refund is terminal even when an older lookup finishes later. A failed completed payment retires its attempt. A pending payment blocks a new checkout. A cancelled open checkout can be resumed at the same hosted URL.
+
+## D34 — Refunds and support, 2026-12-25
+
+The first verified payment owns the entitlement. Record a second successful payment on its own attempt and expose it for manual review. A full refund of the winning payment locks the session permanently, fails outstanding child work and invalidates leases in the same transaction. Partial refunds preserve access. A refund discovered before success cannot be undone by stale success. A refund on a superseded attempt cannot cancel the replacement checkout.
+
+Keep support separate from the public API. The operator command uses the same provider validation and transaction as a webhook. The payment_review view derives unresolved duplicate and late charges from payment references alone. A full refund clears its own review entry. Use manual provider refunds so retries cannot initiate transfers. Do not retain or restore a student document for support.

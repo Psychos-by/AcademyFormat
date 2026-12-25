@@ -41,7 +41,7 @@ Open [the demo](http://127.0.0.1:5178/) in a fresh tab. This starts the browser 
 
 1. Choose `manuscript.docx` and both `guide-12.txt` and `guide-14.txt`. Click **Format document**.
 2. On page 2 compare **Original** and **Formatted**. The report shows one changed paragraph and the winning guide. Its font size went from 11 pt to 14 pt. Follow-up requests start at zero.
-3. Check that the marks remain visible when zooming. Downloads, changes and Undo stay locked. Checkout is not connected yet. Run `pnpm test:browser` with the prerequisites below to exercise the unlocked workflow with a test-only provider.
+3. Check that the marks remain visible when zooming. Downloads, changes and Undo stay locked. Checkout is disabled in this demo. Run `pnpm test:browser` with the prerequisites below to exercise the unlocked workflow with a test-only provider.
 4. Use **Delete session** to start over. Ctrl+C stops the demo and removes its temporary database and session files. Generated sample inputs remain in the ignored directory.
 
 **Formatting standard** starts empty. Select **APA 7** or **APA 7 (Polish)** to use it alone or with guides and instructions. Explicit settings take precedence and later corrections update matching properties. The standalone `apa7` shortcut still works. For a demo, select Polish APA 7 with the sample manuscript alone. Inspect the heading, table borders and checked rules. The browser test checks that a later body-text correction retains the table formatting.
@@ -78,17 +78,46 @@ Run `pnpm exec vitest run tests/manuscript.test.ts tests/extract.test.ts tests/p
 
 For the separate persistence tests, put PostgreSQL's `initdb`, `pg_ctl` and `psql` on PATH (tested with 18.4) and run `node --test tests/persistence.integration.ts` as a non-root user. This creates a disposable cluster under /tmp, listens on a private Unix socket, applies the migration, tests restart and removes its temporary files. It does not use a running database or require application credentials.
 
-Run `node --test tests/checkout.integration.ts tests/payments.integration.ts tests/persistence.integration.ts` with the same prerequisites for offline checkout, migration and access checks. The Stripe transport is simulated. The mock purchase provider runs only in tests. There is no HTTP unlock endpoint.
+Run `node --test tests/checkout.integration.ts tests/settlement.integration.ts tests/payments.integration.ts tests/persistence.integration.ts` with the same prerequisites for offline checkout, migration and access checks. The Stripe transport is simulated. The mock purchase provider runs only in tests. There is no HTTP unlock endpoint.
 
 ### Optional Stripe sandbox
 
 Checkout is disabled by default. For a separate test database and synthetic documents, set these server environment variables before `pnpm dev:api`. Never commit credentials or put them in the web client.
 
 - `ACADEMY_STRIPE_TEST_KEY` must be a Stripe sandbox secret beginning with `sk_test_`. Live keys are rejected.
+- `ACADEMY_STRIPE_WEBHOOK_SECRET` is the signing secret beginning with `whsec_` for this sandbox endpoint. Keep it separate from the API key.
+- Optionally set `ACADEMY_SUPPORT_EMAIL` to a monitored public address shown before checkout. Without it the page directs testers to the sandbox operator.
 - `ACADEMY_CHECKOUT_ORIGIN` is the canonical HTTPS origin of the app without a path or trailing slash. Use the same origin when opening the manuscript.
 - Set one or both of `ACADEMY_PRICE_PLN` and `ACADEMY_PRICE_EUR` in positive integer minor units, at most eight digits. Omitted currencies are disabled. Keep the same sandbox account across restarts.
 
-When configured, the server uses test-mode orders. Authenticated `POST /api/checkout` accepts only `{"currency":"PLN"}` or `{"currency":"EUR"}` and returns the hosted URL. Opening that URL can create sandbox payment activity. Stripe filters enabled methods by eligibility. Check card wallets, BLIK, Przelewy24 and EUR local methods in the sandbox before release. Both return paths reopen the original bookmark. Payment verification and browser checkout controls are pending. **Do not enable sales.**
+When configured, the server uses test-mode orders. Authenticated `POST /api/checkout` accepts only `{"currency":"PLN"}` or `{"currency":"EUR"}` and returns the hosted URL. Opening that URL can create sandbox payment activity. Stripe filters enabled methods by eligibility. Check card wallets, BLIK, Przelewy24 and EUR local methods in the sandbox before release. Both return paths reopen the original bookmark. **Do not enable sales.**
+
+Register `POST /api/stripe/webhook` in the same dedicated sandbox for `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired` and `charge.refunded`. Preserve the exact JSON request bytes and Stripe-Signature header through the HTTPS proxy. Keep the server clock synchronized. Webhook delivery and device eligibility remain unverified until P30.
+
+The upload page reads `GET /api/prices`. Reopen the result in the original browser profile and use **Check payment** to reconcile an interrupted return. The authenticated `POST /api/payment` looks up the existing attempt. An incomplete checkout can resume with its original price. Wait for a pending payment to resolve before trying again. A new attempt requires over 31 minutes left on the manuscript. The original 14-day deadline always applies.
+
+Run `node --test tests/checkout-browser.integration.ts` with the browser prerequisites for synthetic desktop and mobile journeys. The test intercepts the hosted page locally. No Stripe account is needed.
+
+### Sandbox payment support
+
+Use the dedicated test database after migration 010. Ask for the payment reference, amount, currency and approximate time. Never request a manuscript, bookmark cookie, card details or secret keys. Match the Stripe Checkout Session's client reference and metadata `attempt_id` to the order and attempt. Check failed webhook deliveries and retry delivery after correcting configuration.
+
+With the server variables above and an explicit `DATABASE_URL`, run the following from the repository root. Supply the optional Checkout Session ID only to recover a missing binding after an interrupted creation. The command fetches current Stripe data and cannot initiate charges or refunds.
+
+```sh
+node packages/server/src/reconcile.ts ATTEMPT_UUID [CHECKOUT_SESSION_ID]
+```
+
+If no ID was recorded, check Stripe for that exact attempt before retrying. Never clear a binding or issue a replacement purchase on an ambiguous outcome. Use the private SQL query below to find unresolved charges.
+
+```sql
+SELECT reason, order_id, attempt_id, checkout_id, payment_id, amount, currency
+FROM payment_review WHERE mode = 'test';
+```
+
+For a duplicate, verify the winning payment on the order and refund only the extra payment. For a late payment, refund the charge without recreating the session or extending access. Check prior refunds first and issue the remaining refund in the Stripe sandbox. Reconcile again and confirm that the row disappears. A partial refund leaves access unchanged. A full refund of the winning payment permanently locks clean downloads and edits for that session. Free previews and deletion remain available until expiry. Escalate unmatched records for manual investigation. Never edit access flags directly.
+
+### Document limits
 
 The DOCX reader currently accepts Transitional DOCX with UTF-8 XML, up to 25 MiB compressed, 100 MiB expanded, 2048 entries, 12 MiB per XML part, depth 128 and 300,000 elements plus attributes. It rejects encrypted packages, signed packages, macros and external relationships other than inert hyperlinks. Guide limits are 20 files, 10 MiB each, 200 PDF pages and 20,000 blocks or 1 million characters per file. TXT must be UTF-8. These checks do not replace process isolation or renderer limits.
 

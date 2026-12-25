@@ -84,7 +84,7 @@ export class Store {
   }
 
   async migrate() {
-    const migrations = await Promise.all(["001","002","003","004","005","006","007","008","009"].map(version =>
+    const migrations = await Promise.all(["001","002","003","004","005","006","007","008","009","010"].map(version =>
       readFile(new URL("../migrations/"+version+".sql", import.meta.url), "utf8")))
     await this.#transaction(async db => {
       await db.query("SELECT pg_advisory_xact_lock(780015)")
@@ -201,6 +201,7 @@ export class Store {
         INSERT INTO payment_orders(session_id,mode,currency,amount)
         SELECT s.id,$2,$3,$4 FROM sessions s JOIN revisions r ON r.id=s.current_id
         WHERE s.id=$1 AND ${live} AND r.state='READY'
+          AND NOT EXISTS (SELECT FROM payment_orders WHERE session_id=s.id AND state='refunded')
         ON CONFLICT (session_id) WHERE state IN ('open','paid')
         DO UPDATE SET amount=payment_orders.amount
         WHERE payment_orders.state='open' AND payment_orders.currency=$3 AND payment_orders.mode=$2
@@ -248,27 +249,88 @@ export class Store {
     })
   }
 
+  async paymentAttempt(filter:{credential:string}|{attemptId:string}|{paymentId:string}) {
+    const [where,value] = "credential" in filter
+      ? [`s.credential_hash=$2 AND NOT s.revoked AND s.expires_at>clock_timestamp()`,hash(filter.credential)]
+      : "attemptId" in filter ? ["a.id=$2",filter.attemptId] : ["a.payment_id=$2",filter.paymentId]
+    return (await this.#db.query<Order & {
+      attemptId:string|null,checkoutId:string|null,expiresAt:number,outcome:string|null,state:string
+    }>(`SELECT o.id,o.mode,o.currency,o.amount,o.state,a.id AS "attemptId",a.checkout_id AS "checkoutId",
+        floor(extract(epoch FROM a.expires_at))::float8 AS "expiresAt",a.outcome
+      FROM payment_orders o LEFT JOIN sessions s ON s.id=o.session_id
+      LEFT JOIN checkout_attempts a ON a.order_id=o.id
+      WHERE o.mode=$1 AND ${where}
+      ORDER BY (a.payment_id=o.payment_id) DESC NULLS LAST,a.expired,a.created_at DESC LIMIT 1`,
+      [this.#mode,value])).rows[0]
+  }
+
+  settle(attempt:Order & {attemptId:string,checkoutId:string},
+    result:{status:"open"|"pending"|"expired"|"failed"|"paid"|"refunded",paymentId?:string},eventId?:string) {
+    return this.#transaction(async db=>{
+      if (attempt.mode!==this.#mode) throw Error("Payment mismatch")
+      const order = await this.#lockOrder(db,attempt)
+      const row = required((await db.query<{payment_id:string|null,expired:boolean,outcome:string|null}>(`
+        SELECT payment_id,expired,outcome FROM checkout_attempts
+        WHERE id=$1 AND order_id=$2 AND (checkout_id IS NULL OR checkout_id=$3) FOR UPDATE`,
+        [attempt.attemptId,attempt.id,attempt.checkoutId])).rows[0])
+      if (eventId) {
+        const inserted = await db.query(`INSERT INTO payment_events(mode,event_id,attempt_id)
+          VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`,[this.#mode,eventId,attempt.attemptId])
+        if (!inserted.rowCount) return
+      }
+      const {status,paymentId} = result
+      const settled = status==="paid" || status==="refunded"
+      if (settled && (!paymentId || (row.payment_id && row.payment_id!==paymentId))) throw Error("Payment mismatch")
+      if (row.outcome==="refunded" || (!settled && (row.payment_id || row.expired))) return
+      await db.query(`UPDATE checkout_attempts SET checkout_id=$2,outcome=$3,payment_id=$4,
+        expired=expired OR $3 IN ('failed','expired') WHERE id=$1`,
+        [attempt.attemptId,attempt.checkoutId,status,settled ? paymentId : null])
+      if (!settled || !paymentId) return
+      if (status==="refunded") {
+        const revoked = await db.query(`UPDATE payment_orders SET state='refunded',payment_id=$2
+          WHERE id=$1 AND (payment_id=$2 OR (payment_id IS NULL AND NOT EXISTS (
+            SELECT FROM checkout_attempts newer JOIN checkout_attempts prior ON prior.order_id=newer.order_id
+            WHERE prior.id=$3 AND newer.created_at>prior.created_at
+          )))`,[attempt.id,paymentId,attempt.attemptId])
+        if (revoked.rowCount && order.state==="paid") {
+          await db.query(`UPDATE revisions r SET state='FAILED',lease=NULL,lease_until=NULL,
+            report='{"error":"Payment refunded"}' FROM sessions s
+            WHERE s.id=$1 AND r.id=s.job_id AND r.parent_id IS NOT NULL
+              AND r.state IN ('QUEUED','ANALYZING','FORMATTING','VALIDATING','RENDERING')`,[order.session_id])
+        }
+      } else if (order.state==="open") {
+        await this.#grant(db,attempt.id,order.session_id,paymentId)
+      }
+    })
+  }
+
+  async #lockOrder(db:PoolClient,order:Order) {
+    // Match checkout and deletion lock order, including after a purge detaches the order.
+    await db.query(`SELECT s.id FROM sessions s JOIN payment_orders o ON o.session_id=s.id
+      WHERE o.id=$1 FOR UPDATE OF s`,[order.id])
+    return required((await db.query<{session_id:string|null,state:string,payment_id:string|null}>(`
+      SELECT session_id,state,payment_id FROM payment_orders
+      WHERE id=$1 AND mode=$2 AND currency=$3 AND amount=$4 FOR UPDATE`,
+      [order.id,order.mode,order.currency,order.amount])).rows[0])
+  }
+
+  async #grant(db:PoolClient,id:string,owner:string|null,paymentId:string) {
+    const granted = await db.query(`UPDATE sessions SET change_count=0
+      WHERE id=$1 AND ${live} AND current_id IS NOT NULL`,[owner])
+    const state = granted.rowCount ? "paid" : "review"
+    await db.query("UPDATE payment_orders SET state=$2,payment_id=$3 WHERE id=$1",[id,state,paymentId])
+    return state
+  }
+
   // Only for the server adapter's verified, fully paid and unrefunded snapshot.
   recordPurchase(order:Order, paymentId:string) {
     return this.#transaction(async db => {
-      // Lock session before order, in the same order as checkout and deletion.
-      await db.query(`SELECT s.id FROM sessions s JOIN payment_orders o ON o.session_id=s.id
-        WHERE o.id=$1 FOR UPDATE OF s`,[order.id])
-      const row = required((await db.query<{session_id:string|null,state:string,payment_id:string|null}>(`
-        SELECT session_id,state,payment_id FROM payment_orders
-        WHERE id=$1 AND mode=$2 AND currency=$3 AND amount=$4 FOR UPDATE`,
-        [order.id,order.mode,order.currency,order.amount])).rows[0])
+      const row = await this.#lockOrder(db,order)
       if (row.state !== "open") {
         if (row.payment_id !== paymentId) throw Error("Conflicting payment")
         return "duplicate"
       }
-      // Start the purchased allowance once, including for previously free sessions.
-      const granted = await db.query(`UPDATE sessions SET change_count=0
-        WHERE id=$1 AND ${live} AND current_id IS NOT NULL`,[row.session_id])
-      const state = granted.rowCount ? "paid" : "review"
-      await db.query("UPDATE payment_orders SET state=$2,payment_id=$3 WHERE id=$1",
-        [order.id,state,paymentId])
-      return state
+      return this.#grant(db,order.id,row.session_id,paymentId)
     })
   }
 

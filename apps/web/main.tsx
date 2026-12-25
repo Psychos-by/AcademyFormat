@@ -2,6 +2,7 @@ import { lazy, Suspense, useMemo, useCallback, useEffect, useRef, useState } fro
 import { createRoot } from "react-dom/client"
 import { CircleCheck, Download, LoaderCircle, Trash2, Undo2, ArrowUp } from "lucide-react"
 import * as api from "./client.ts"
+import { Checkout } from "./Payment.tsx"
 import { Upload } from "./Upload.tsx"
 import { Summary, Outcome, results } from "./Summary.tsx"
 import "./style.css"
@@ -16,6 +17,8 @@ const interrupted = "academy.uploading"
 const message = (e:unknown)=>e instanceof api.ApiError ? e.message : "Connection interrupted. Check the local server and try again."
 
 function App() {
+  const [catalog,setCatalog] = useState<api.Catalog|null>()
+  useEffect(()=>{ api.catalog().then(setCatalog).catch(()=>setCatalog(null)) },[])
   const [session,setSession] = useState<api.Session>()
   const [view,setView] = useState(empty)
   const [busy,setBusy] = useState("Connecting")
@@ -44,7 +47,7 @@ function App() {
   },[current?.id])
 
   const generation = useRef(0)
-  async function refresh(owner:string) {
+  const refresh = useCallback(async (owner:string)=>{
     const epoch = ++generation.current
     try {
       const status = await api.snapshot(owner,current)
@@ -70,7 +73,8 @@ function App() {
         catch (error) { setError(message(error)) }
       } else setError(message(e))
     }
-  }
+  },[current])
+  const refreshPayment = useCallback(()=>void refresh(token),[refresh,token])
 
   async function connect() {
     setError("")
@@ -167,7 +171,7 @@ function App() {
         {job.attempts<3 && <button className="quiet" disabled={processing || (!!current && !paid)}
           onClick={()=>action("Retrying",()=>api.retry(token,job.id))}>Retry</button>}
       </div>}
-      {session && !job && !current && <Upload live={session.provider==="openai"} disabled={processing}
+      {session && !job && !current && <Upload catalog={catalog} live={session.provider==="openai"} disabled={processing}
         start={(...files)=>void action("Checking manuscript",()=>start(...files))}/>}
       {current && result && <div className="results">
         <section className="result-name">
@@ -178,6 +182,8 @@ function App() {
         <aside className="panel downloads" aria-label="Download files">
           <h2>Word + PDF</h2>
           <p>{paid ? "Both files are watermark-free." : "One payment unlocks watermark-free downloads and 10 follow-up requests."}</p>
+          {!processing && <Checkout key={token} paid={paid} token={token} catalog={catalog} expiresAt={view.expiresAt}
+            refresh={refreshPayment}/>}
           <button className="primary" disabled={processing || !paid} onClick={()=>action("Downloading",()=>download())}>
             <Download size={17}/> Download DOCX
           </button>

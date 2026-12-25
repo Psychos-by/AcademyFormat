@@ -124,3 +124,29 @@ body:has(.processing) { overflow: hidden }
 @media (prefers-reduced-motion: reduce) {
   .spinner { animation: none }
 }
+.offer {
+  background: #eeedff;
+  color: #393572;
+  border-radius: 12px;
+  padding: 14px 18px;
+  margin: -10px 0 18px;
+  font-size: 14px;
+}
+.checkout {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 0 10px;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+.checkout strong, .checkout a { color: var(--accent) }
+.checkout select { background: white; margin: 0; padding: 9px; font-size: 16px; font-weight: 600 }
+.downloads .checkout p { font-size: 13px }
+.downloads:has(.checkout) > .primary { background: #555b72 }
+@media (max-width: 800px), (max-height: 740px) {
+  .results .downloads:has(.checkout) { position: static }
+}
+@media (max-width: 800px) {
+  .checkout { text-align: center; padding-inline: 5px }
+}

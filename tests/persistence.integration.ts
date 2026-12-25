@@ -57,7 +57,7 @@ test("T10 and T11 storage, lease recovery and restart", async t => {
         SELECT session_id,gen_random_uuid(),original_id,id,settings FROM revisions;
       UPDATE sessions SET current_id=job_id,job_id=(SELECT id FROM revisions WHERE parent_id IS NOT NULL)`)
     await Promise.all([store.migrate(), store.migrate()])
-    assert.equal(sql("SELECT count(*) FROM migrations"),"9")
+    assert.equal(sql("SELECT count(*) FROM migrations"),"10")
     assert.equal(await store.hasAccess(legacy,"mock"),false)
     assert.equal(sql("SELECT expires_at FROM sessions"),deadline)
     assert.equal((await store.status(legacy)).changeCount,3)

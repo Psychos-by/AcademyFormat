@@ -105,3 +105,23 @@ export async function upload(token:string, file:File, manuscript:boolean):Promis
     throw new ApiError(e.status,file.name+" — "+(messages[e.message] ?? e.message))
   }
 }
+
+type Prices = Partial<Record<"PLN"|"EUR",number>>
+export type Catalog = {prices:Prices,supportEmail?:string}
+export type Payment = {prices:Prices,status:"locked"|"open"|"pending"|"expired"|"failed"|"paid"|"refunded"}
+
+export async function catalog():Promise<Catalog> {
+  return (await request("prices","")).json()
+}
+
+export async function payment(token:string):Promise<Payment> {
+  return (await request("payment",token,{})).json()
+}
+
+export async function checkout(token:string,currency:string) {
+  const {url} = await (await request("checkout",token,{currency})).json()
+  const target = new URL(url)
+  if (target.origin!=="https://checkout.stripe.com" || !target.pathname.startsWith("/c/pay/"))
+    throw Error("Unexpected checkout address")
+  location.assign(target.href)
+}

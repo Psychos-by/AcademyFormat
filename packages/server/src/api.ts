@@ -1,3 +1,4 @@
+import type { settlement } from "./settlement.ts"
 import { timingSafeEqual } from "node:crypto"
 import Fastify, { type FastifyRequest } from "fastify"
 import { z } from "zod"
@@ -24,7 +25,7 @@ const revisionId = (request:FastifyRequest) => z.object({id}).parse(request.para
 const MiB = 1024*1024
 
 export function createApi(store:Store, provider:"offline"|"openai" = "offline",usageKey?:string,
-  startCheckout?:ReturnType<typeof checkout>) {
+  startCheckout?:ReturnType<typeof checkout>, payment?:ReturnType<typeof settlement>) {
   if (usageKey!==undefined && !/^[a-zA-Z0-9_-]{32,128}$/.test(usageKey)) throw Error("Invalid usage key")
   const usageRoute = "/api/admin/usage"
   const app = Fastify({logger:false,bodyLimit:2*MiB,requestTimeout:60_000})
@@ -32,6 +33,7 @@ export function createApi(store:Store, provider:"offline"|"openai" = "offline",u
   const bookmark = "/api/bookmarks/:id"
   app.addHook("onRequest",async (req,reply) => {
     reply.header("Cache-Control","private, no-store").header("X-Content-Type-Options","nosniff")
+    if (req.routeOptions.url==="/api/prices" || req.routeOptions.url==="/api/stripe/webhook") return
     if (req.routeOptions.url === usageRoute) {
       const provided = Buffer.from(req.headers.authorization ?? "")
       const expected = Buffer.from("Bearer "+usageKey)
@@ -67,6 +69,20 @@ export function createApi(store:Store, provider:"offline"|"openai" = "offline",u
     const {jobId} = z.strictObject({jobId:id.optional()}).parse(req.body)
     return store.usageReport(jobId)
   })
+  app.get("/api/prices",async ()=>({prices:payment?.prices ?? {},supportEmail:payment?.supportEmail}))
+  if (payment) {
+    app.post("/api/payment",async req=>payment.status(token(req)))
+    app.register(async webhook=>{
+      webhook.removeContentTypeParser("application/json")
+      webhook.addContentTypeParser("application/json",{parseAs:"buffer"},(_req,body,done)=>done(null,body))
+      webhook.post<{Body:Buffer}>("/api/stripe/webhook",{bodyLimit:256*1024},async (req,reply)=>{
+        const signature = req.headers["stripe-signature"]
+        if (typeof signature!=="string" || !await payment.webhook(req.body,signature))
+          return reply.code(400).send({error:"Invalid event"})
+        return {received:true}
+      })
+    })
+  }
   if (startCheckout) app.post("/api/checkout",{bodyLimit:512},async req=>{
     const {currency} = z.strictObject({currency:z.enum(["PLN","EUR"])}).parse(req.body)
     return startCheckout(token(req),currency)

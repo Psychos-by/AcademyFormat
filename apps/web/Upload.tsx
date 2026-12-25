@@ -1,3 +1,5 @@
+import type { Catalog } from "./client.ts"
+import { Offer } from "./Payment.tsx"
 import { profiles } from "@academy/instructions/catalog"
 import { useState } from "react"
 import { ArrowRight, BookOpen, FileText, LockKeyhole, X } from "lucide-react"
@@ -29,7 +31,8 @@ function Files({label, files, change, multiple=false}:{
   </div>
 }
 
-export function Upload({live,disabled,start}:{
+export function Upload({live,disabled,start,catalog}:{
+  catalog:Catalog|null|undefined,
   live:boolean, disabled:boolean, start:(doc:File,guides:File[],notes:string,preset:string)=>void
 }) {
   const [docs,setDocs] = useState<File[]>([])
@@ -43,6 +46,7 @@ export function Upload({live,disabled,start}:{
   }}>
     <h1>Format your thesis or paper</h1>
     <p>Upload a Word document and choose a standard, attach guidelines or write instructions.</p>
+    <Offer catalog={catalog}/>
     <fieldset className="panel" disabled={disabled}>
       <div className="files">
         <Files label="Manuscript" files={docs} change={setDocs}/>

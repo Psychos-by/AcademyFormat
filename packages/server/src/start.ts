@@ -1,3 +1,4 @@
+import { settlement } from "./settlement.ts"
 import { checkoutConfig } from "./checkoutConfig.ts"
 import { checkout } from "./payments.ts"
 import { policyFor } from "./pricing.ts"
@@ -18,7 +19,8 @@ async function start() {
   const store = new Store(process.env.DATABASE_URL ? {connectionString:process.env.DATABASE_URL}
     : {host:"/tmp",database:"academyformat"},resolve("private/artifacts"),stripe?.provider.mode)
   const app = createApi(store,mode,process.env.ACADEMY_USAGE_KEY,
-    stripe && checkout(store,stripe.provider,stripe.prices,stripe.origin))
+    stripe && checkout(store,stripe.provider,stripe.prices,stripe.origin),
+    stripe && settlement(store,stripe.lookup,stripe.secret,stripe.prices,stripe.supportEmail))
   let stopping = false
   const stop = () => { stopping = true }
   process.once("SIGINT",stop)
