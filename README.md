@@ -78,7 +78,17 @@ Run `pnpm exec vitest run tests/manuscript.test.ts tests/extract.test.ts tests/p
 
 For the separate persistence tests, put PostgreSQL's `initdb`, `pg_ctl` and `psql` on PATH (tested with 18.4) and run `node --test tests/persistence.integration.ts` as a non-root user. This creates a disposable cluster under /tmp, listens on a private Unix socket, applies the migration, tests restart and removes its temporary files. It does not use a running database or require application credentials.
 
-Run `node --test tests/persistence.integration.ts tests/payments.integration.ts` with the same prerequisites for migration and offline purchase checks. The server payment service accepts a price map with optional PLN and EUR amounts in positive integer minor units. Omitted currencies are disabled. Only tests supply sample prices and a mock provider. No sale prices or checkout endpoints are configured. The API defaults to live payment mode. The mock provider operates inside tests only. There is no HTTP unlock endpoint.
+Run `node --test tests/checkout.integration.ts tests/payments.integration.ts tests/persistence.integration.ts` with the same prerequisites for offline checkout, migration and access checks. The Stripe transport is simulated. The mock purchase provider runs only in tests. There is no HTTP unlock endpoint.
+
+### Optional Stripe sandbox
+
+Checkout is disabled by default. For a separate test database and synthetic documents, set these server environment variables before `pnpm dev:api`. Never commit credentials or put them in the web client.
+
+- `ACADEMY_STRIPE_TEST_KEY` must be a Stripe sandbox secret beginning with `sk_test_`. Live keys are rejected.
+- `ACADEMY_CHECKOUT_ORIGIN` is the canonical HTTPS origin of the app without a path or trailing slash. Use the same origin when opening the manuscript.
+- Set one or both of `ACADEMY_PRICE_PLN` and `ACADEMY_PRICE_EUR` in positive integer minor units, at most eight digits. Omitted currencies are disabled. Keep the same sandbox account across restarts.
+
+When configured, the server uses test-mode orders. Authenticated `POST /api/checkout` accepts only `{"currency":"PLN"}` or `{"currency":"EUR"}` and returns the hosted URL. Opening that URL can create sandbox payment activity. Stripe filters enabled methods by eligibility. Check card wallets, BLIK, Przelewy24 and EUR local methods in the sandbox before release. Both return paths reopen the original bookmark. Payment verification and browser checkout controls are pending. **Do not enable sales.**
 
 The DOCX reader currently accepts Transitional DOCX with UTF-8 XML, up to 25 MiB compressed, 100 MiB expanded, 2048 entries, 12 MiB per XML part, depth 128 and 300,000 elements plus attributes. It rejects encrypted packages, signed packages, macros and external relationships other than inert hyperlinks. Guide limits are 20 files, 10 MiB each, 200 PDF pages and 20,000 blocks or 1 million characters per file. TXT must be UTF-8. These checks do not replace process isolation or renderer limits.
 

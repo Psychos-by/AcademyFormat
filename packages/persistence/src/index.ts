@@ -84,7 +84,7 @@ export class Store {
   }
 
   async migrate() {
-    const migrations = await Promise.all(["001","002","003","004","005","006","007","008"].map(version =>
+    const migrations = await Promise.all(["001","002","003","004","005","006","007","008","009"].map(version =>
       readFile(new URL("../migrations/"+version+".sql", import.meta.url), "utf8")))
     await this.#transaction(async db => {
       await db.query("SELECT pg_advisory_xact_lock(780015)")
@@ -205,6 +205,46 @@ export class Store {
         DO UPDATE SET amount=payment_orders.amount
         WHERE payment_orders.state='open' AND payment_orders.currency=$3 AND payment_orders.mode=$2
         RETURNING id,mode,currency,amount`,[owner,price.mode,price.currency,price.amount])).rows[0])
+    })
+  }
+
+  checkoutAttempt(credential:string, order:Order, origin:string, expiredId?:string) {
+    return this.#transaction(async db => {
+      const owner = await this.#owner(db,credential)
+      const session = required((await db.query<{job:string,deadline:Date}>(`
+        SELECT root.id AS job,s.expires_at AS deadline FROM sessions s
+        JOIN payment_orders o ON o.session_id=s.id
+        JOIN revisions r ON r.id=s.current_id
+        JOIN revisions root ON root.session_id=s.id AND root.parent_id IS NULL
+        WHERE s.id=$1 AND o.id=$2 AND o.state='open' AND o.mode=$3 AND ${live}
+          AND r.state='READY' AND r.watermarked_id IS NOT NULL
+        FOR UPDATE OF o`,[owner,order.id,this.#mode])).rows[0])
+      // A stale concurrent expiry notification may only retire its own attempt.
+      if (expiredId) await db.query(`UPDATE checkout_attempts SET expired=true
+        WHERE order_id=$1 AND id=$2 AND checkout_id IS NOT NULL`,[order.id,expiredId])
+      const fields = `id AS "attemptId",checkout_id AS "checkoutId",return_origin AS origin,
+        floor(extract(epoch FROM expires_at))::float8 AS "expiresAt"`
+      type Attempt = {attemptId:string,checkoutId:string|null,origin:string,expiresAt:number}
+      const existing = (await db.query<Attempt>(`SELECT ${fields} FROM checkout_attempts
+        WHERE order_id=$1 AND NOT expired`,[order.id])).rows[0]
+      const attempt = existing ?? required((await db.query<Attempt>(`
+        INSERT INTO checkout_attempts(order_id,return_origin,expires_at)
+        SELECT $1,$2,least($3::timestamptz,now()+interval '1 hour')
+        WHERE $3::timestamptz > now()+interval '31 minutes'
+        RETURNING ${fields}`,[order.id,origin,session.deadline])).rows[0])
+      const {origin:site,...details} = attempt
+      return {...order,...details,returnUrl:site+"/?job="+session.job}
+    })
+  }
+
+  bindCheckout(credential:string, attemptId:string, checkoutId:string) {
+    return this.#transaction(async db => {
+      const owner = await this.#owner(db,credential)
+      required((await db.query(`
+        UPDATE checkout_attempts a SET checkout_id=$3 FROM payment_orders o
+        WHERE o.id=a.order_id AND o.session_id=$1 AND o.state='open' AND o.mode=$4
+          AND a.id=$2 AND NOT a.expired AND (a.checkout_id IS NULL OR a.checkout_id=$3)
+        RETURNING a.id`,[owner,attemptId,checkoutId,this.#mode])).rows[0])
     })
   }
 

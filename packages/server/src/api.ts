@@ -4,6 +4,7 @@ import { z } from "zod"
 import { openManuscript } from "@academy/docx"
 import { ProfileId } from "@academy/instructions/catalog"
 import { extractGuides } from "@academy/instructions"
+import { CheckoutUnavailable, type checkout } from "./payments.ts"
 import type { Store } from "@academy/persistence"
 
 const id = z.uuid()
@@ -22,7 +23,8 @@ function token(request:FastifyRequest) {
 const revisionId = (request:FastifyRequest) => z.object({id}).parse(request.params).id
 const MiB = 1024*1024
 
-export function createApi(store:Store, provider:"offline"|"openai" = "offline",usageKey?:string) {
+export function createApi(store:Store, provider:"offline"|"openai" = "offline",usageKey?:string,
+  startCheckout?:ReturnType<typeof checkout>) {
   if (usageKey!==undefined && !/^[a-zA-Z0-9_-]{32,128}$/.test(usageKey)) throw Error("Invalid usage key")
   const usageRoute = "/api/admin/usage"
   const app = Fastify({logger:false,bodyLimit:2*MiB,requestTimeout:60_000})
@@ -49,6 +51,7 @@ export function createApi(store:Store, provider:"offline"|"openai" = "offline",u
     if (err instanceof Error && err.message==="Conflict") return reply.code(409).send({error:"Stale or conflicting request"})
     if (err instanceof Error && err.message==="Correction limit")
       return reply.code(409).send({error:"All 10 corrections have been used."})
+    if (err instanceof CheckoutUnavailable) return reply.code(503).send({error:"Checkout unavailable"})
     if (err instanceof BadInput) return reply.code(400).send({error:err.message})
     if (err instanceof Error && err.message === "Unavailable") return reply.code(404).send({error:"Unavailable"})
     if (err instanceof Error && err.message === "Guide limit") return reply.code(400).send({error:"Guide limit"})
@@ -63,6 +66,10 @@ export function createApi(store:Store, provider:"offline"|"openai" = "offline",u
   if (usageKey) app.post(usageRoute,{bodyLimit:512},async req=>{
     const {jobId} = z.strictObject({jobId:id.optional()}).parse(req.body)
     return store.usageReport(jobId)
+  })
+  if (startCheckout) app.post("/api/checkout",{bodyLimit:512},async req=>{
+    const {currency} = z.strictObject({currency:z.enum(["PLN","EUR"])}).parse(req.body)
+    return startCheckout(token(req),currency)
   })
   app.post("/api/sessions",async (_,reply)=>reply.code(201).send({
     token:await store.createSession(),expiresInHours:336,provider,

@@ -1,3 +1,5 @@
+import { checkoutConfig } from "./checkoutConfig.ts"
+import { checkout } from "./payments.ts"
 import { policyFor } from "./pricing.ts"
 import { resolve } from "node:path"
 import { setTimeout as sleep } from "node:timers/promises"
@@ -12,9 +14,11 @@ async function start() {
     apiKey:process.env.OPENAI_API_KEY ?? "",model:process.env.OPENAI_MODEL ?? "",
   })
   const policy = policyFor(mode==="openai"?process.env.OPENAI_MODEL:undefined,process.env)
+  const stripe = checkoutConfig(process.env)
   const store = new Store(process.env.DATABASE_URL ? {connectionString:process.env.DATABASE_URL}
-    : {host:"/tmp",database:"academyformat"},resolve("private/artifacts"))
-  const app = createApi(store,mode,process.env.ACADEMY_USAGE_KEY)
+    : {host:"/tmp",database:"academyformat"},resolve("private/artifacts"),stripe?.provider.mode)
+  const app = createApi(store,mode,process.env.ACADEMY_USAGE_KEY,
+    stripe && checkout(store,stripe.provider,stripe.prices,stripe.origin))
   let stopping = false
   const stop = () => { stopping = true }
   process.once("SIGINT",stop)
@@ -42,6 +46,6 @@ async function start() {
   }
 }
 start().catch(()=>{
-  console.error("Cannot start Format My Work. Check PostgreSQL, port, usage key, pricing and provider configuration.")
+  console.error("Cannot start Format My Work. Check PostgreSQL, port, usage key, pricing, checkout and provider configuration.")
   process.exitCode = 1
 })
