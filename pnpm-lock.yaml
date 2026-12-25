@@ -149,6 +149,12 @@ importers:
       '@academy/docx':
         specifier: workspace:*
         version: link:../docx
+      '@napi-rs/canvas':
+        specifier: 1.2.1
+        version: 1.2.1
+      pdf-lib:
+        specifier: 1.17.1
+        version: 1.17.1
       pdfjs-dist:
         specifier: 6.5.438
         version: 6.5.438

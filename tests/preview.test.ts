@@ -58,7 +58,10 @@ test("T08 one paired publication, no second publication on renderer failure", as
   expect(result.documentHash).toBe(original.documentId)
   expect(mock.mock.calls[0]![0]).not.toBe(input)
   expect(mock.mock.calls[0]![0]).toEqual(input)
-  expect(store.publish).toHaveBeenCalledWith("one",input,bytes)
+  expect(store.publish).toHaveBeenCalledWith("one",input,bytes,expect.objectContaining({
+    watermarked:expect.any(Uint8Array),originalWatermarked:expect.any(Uint8Array),
+    report:expect.objectContaining({previewHash:result.previewHash,watermarkedHash:expect.not.stringMatching(result.previewHash)}),
+  }))
   await expect(publishRevision(store,"two",original,input)).rejects.toThrow("timeout")
   expect(store.publish).toHaveBeenCalledTimes(1)
 })

@@ -129,17 +129,16 @@ export function createApi(store:Store, provider:"offline"|"openai" = "offline",u
     await store.retry(token(req),key)
     return reply.code(202).send({id:key})
   })
-  for (const kind of ["document","preview","originalPreview"] as const) {
-    const suffix = {document:"download",preview:"preview",originalPreview:"original-preview"}[kind]
+  for (const kind of ["document","pdf","preview","originalPreview"] as const) {
+    const suffix = {document:"download",pdf:"download-pdf",preview:"preview",originalPreview:"original-preview"}[kind]
     app.get(route+"/"+suffix,async (req,reply)=>{
       const {bytes,filename,version} = await store.downloadFile(token(req),revisionId(req),kind)
       reply.type(kind==="document" ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document" : "application/pdf")
-      if (kind!=="originalPreview") {
+      if (kind==="document" || kind==="pdf") {
         const suffix = "_formatMyWork_rev"+version+(kind==="document"?".docx":".pdf")
         const name = (filename ?? "document.docx").replace(/\.docx$/i,suffix)
         const encoded = encodeURIComponent(name).replace(/['()*]/g,c=>"%"+c.charCodeAt(0).toString(16))
-        const disposition = kind==="document" ? "attachment" : "inline"
-        reply.header("Content-Disposition",`${disposition}; filename="document${suffix}"; filename*=UTF-8''${encoded}`)
+        reply.header("Content-Disposition",`attachment; filename="document${suffix}"; filename*=UTF-8''${encoded}`)
       }
       return reply.send(bytes)
     })

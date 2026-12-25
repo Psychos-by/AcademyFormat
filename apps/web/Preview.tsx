@@ -26,24 +26,6 @@ function Page({pdf, number, label, retry, small=false}:{
       render = page.render({canvas:target, viewport})
       await render.promise
       if (disposed) return
-      // Mark the displayed page only. The validated PDF stays byte-for-byte intact.
-      const ctx = target.getContext("2d")!
-      ctx.save()
-      ctx.globalCompositeOperation = "source-over"
-      ctx.globalAlpha = 1
-      ctx.fillStyle = "rgba(81,70,206,0.30)"
-      ctx.strokeStyle = "rgba(255,255,255,0.48)"
-      ctx.lineJoin = "round"
-      ctx.lineWidth = Math.min(target.width / 220, target.height / 150)
-      ctx.textAlign = "center"
-      ctx.font = "600 " + Math.min(target.width / 14, target.height / 11) + "px sans-serif"
-      for (const fraction of [0.2,0.5,0.8]) {
-        ctx.setTransform(1,0,0,1,target.width / 2,target.height * fraction)
-        ctx.rotate(-Math.PI / 8)
-        ctx.strokeText("FormatMyWork.com",0,0)
-        ctx.fillText("FormatMyWork.com",0,0)
-      }
-      ctx.restore()
       setState("ready")
     }
     draw().catch(() => { if (!disposed) setState("failed") })

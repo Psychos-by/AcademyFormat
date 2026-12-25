@@ -1,5 +1,5 @@
-import type { PaymentProvider } from "../../packages/server/src/payments.ts"
-import type { Order } from "@academy/persistence"
+import { payments, type PaymentProvider } from "../../packages/server/src/payments.ts"
+import type { Order, Store } from "@academy/persistence"
 
 type Snapshot = Awaited<ReturnType<PaymentProvider["lookup"]>>
 
@@ -16,4 +16,12 @@ export class MockPaymentProvider implements PaymentProvider {
     if (!current) throw Error("Unknown payment")
     return current
   }
+}
+
+export async function unlock(store:Store, credential:string) {
+  const mock = new MockPaymentProvider()
+  const service = payments(store,mock,{ PLN:1234 })
+  const order = await service.reserve(credential,"PLN")
+  mock.set(order)
+  if (await service.reconcile(order.id)!=="paid") throw Error("Mock payment failed")
 }

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto"
 import { type openManuscript, requestedFonts } from "@academy/docx"
 import { convert, RenderError } from "./convert.ts"
+import { watermarkPreview } from "./watermark.ts"
 import { inspectPdf } from "./pdf.ts"
 
 type Manuscript = Awaited<ReturnType<typeof openManuscript>>
@@ -43,12 +44,33 @@ export async function prepareRevision(manuscript: Manuscript, candidate: Uint8Ar
     pages,sparsePages,fonts,requestedFonts:requested,missingFonts}
 }
 
-// Keep the publication boundary small. Worker retry and lease renewal belong to P12.
+export { watermarkPreview }
+
+type Render = Awaited<ReturnType<typeof prepareRevision>>
+
+export async function protectPreviews(output:Render, before:Render, renew?:()=>Promise<boolean>) {
+  const watermarked = await watermarkPreview(output.preview)
+  if (renew && !await renew()) throw Error("Unavailable")
+  const originalWatermarked = before.previewHash===output.previewHash
+    ? watermarked : await watermarkPreview(before.preview)
+  return { watermarked,originalWatermarked,report:{
+    watermarkedHash:hash(watermarked),originalWatermarkedHash:hash(originalWatermarked),
+    originalPages:before.pages,originalPreviewHash:before.previewHash,
+  }}
+}
+
+// Standalone publication uses the same protected pair as the metered worker.
 export async function publishRevision(
-  store: { publish(lease:string,document:Uint8Array,preview:Uint8Array):Promise<void> },
+  store: { publish(lease:string,document:Uint8Array,preview:Uint8Array,
+    extra:Awaited<ReturnType<typeof protectPreviews>>):Promise<void> },
   lease: string, ...args: Parameters<typeof prepareRevision>
 ) {
-  const {document,preview,...metadata} = await prepareRevision(...args)
-  await store.publish(lease,document,preview)
+  const output = await prepareRevision(...args)
+  const {document,preview,...metadata} = output
+  const manuscript = args[0]
+  const before = output.documentHash===manuscript.documentId ? output :
+    await prepareRevision(manuscript,await manuscript.revise([]),[],args[3])
+  const pair = await protectPreviews(output,before)
+  await store.publish(lease,document,preview,{...pair,report:{...metadata,...pair.report}})
   return metadata
 }

@@ -2,8 +2,8 @@ import type { Report } from "./Summary.tsx"
 
 export type Session = {token:string,provider:"offline"|"openai"}
 type Revision = {id:string,state:string,attempts:number,report:Report}
-type Status = {expiresAt:string,filename:string|null,jobId:string|null,currentId:string|null,changeCount:number,canUndo:boolean}
-export type Snapshot = {expiresAt:string,filename:string|null,current:Revision|null,job:Revision|null,count:number,canUndo:boolean}
+type Status = {expiresAt:string,filename:string|null,jobId:string|null,currentId:string|null,changeCount:number,canUndo:boolean,paid:boolean}
+export type Snapshot = {expiresAt:string,filename:string|null,current:Revision|null,job:Revision|null,count:number,canUndo:boolean,paid:boolean}
 
 export class ApiError extends Error {
   constructor(readonly status:number, message:string) { super(message) }
@@ -63,7 +63,7 @@ export async function snapshot(token:string, previous:Revision|null):Promise<Sna
       const job = s.jobId ? await revision(s.jobId) : null
       if (job?.state==="READY") continue
       const current = s.currentId===previous?.id ? previous : s.currentId ? await revision(s.currentId) : null
-      return {expiresAt:s.expiresAt,filename:s.filename,job,current,count:s.changeCount,canUndo:s.canUndo}
+      return {expiresAt:s.expiresAt,filename:s.filename,job,current,count:s.changeCount,canUndo:s.canUndo,paid:s.paid}
     } catch (e) {
       if (!(e instanceof ApiError && e.status===404)) throw e
     }
@@ -88,7 +88,7 @@ export async function submit(token:string, input:object) {
 
 export const undo = (token:string,currentId:string)=>request("undo",token,{currentId,confirmed:true})
 export const retry = (token:string,id:string)=>request("revisions/"+id+"/retry",token,{})
-export const artifact = (token:string,id:string,kind:"preview"|"original-preview"|"download")=>
+export const artifact = (token:string,id:string,kind:"preview"|"original-preview"|"download"|"download-pdf")=>
   request("revisions/"+id+"/"+kind,token)
 
 export async function upload(token:string, file:File, manuscript:boolean):Promise<string> {

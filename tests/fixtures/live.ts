@@ -1,3 +1,4 @@
+import { unlock } from "./payment.ts"
 import type { TestContext } from "vitest"
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
@@ -23,7 +24,7 @@ export async function livePaper(t:TestContext, original:Uint8Array, guide?:Uint8
   }
   const policy = policyFor(model,process.env)
   const db = temporaryPostgres()
-  const store = new Store(db.config,db.root)
+  const store = new Store(db.config,db.root,"mock")
   const app = createApi(store,"openai")
   t.onTestFinished(async()=>{ await app.close(); await store.close(); db.stop() })
   await store.migrate()
@@ -47,6 +48,7 @@ export async function livePaper(t:TestContext, original:Uint8Array, guide?:Uint8
     await workOnce(store,provider,undefined,policy)
     const {state,report} = (await app.inject({url,headers})).json()
     assert.equal(state,"READY",report.stage+" "+report.error)
+    if (!(await store.status(token)).paid) await unlock(store,token)
     const download = await app.inject({url:url+"/download",headers})
     assert.equal(download.statusCode,200)
     const xml = strFromU8(unzipSync(download.rawPayload)["word/document.xml"]!)

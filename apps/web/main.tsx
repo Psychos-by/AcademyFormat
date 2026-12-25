@@ -11,7 +11,7 @@ const progress:Record<string,string> = {
   QUEUED:"Waiting for the document worker", ANALYZING:"Reading structure and requirements",
   FORMATTING:"Applying formatting", VALIDATING:"Checking document integrity", RENDERING:"Preparing previews",
 }
-const empty:api.Snapshot = {expiresAt:"",filename:null,current:null,job:null,count:0,canUndo:false}
+const empty:api.Snapshot = {expiresAt:"",filename:null,current:null,job:null,count:0,canUndo:false,paid:false}
 const interrupted = "academy.uploading"
 const message = (e:unknown)=>e instanceof api.ApiError ? e.message : "Connection interrupted. Check the local server and try again."
 
@@ -22,12 +22,13 @@ function App() {
   const [error,setError] = useState("")
   const [uploadName,setUploadName] = useState("")
   const [notes,setNotes] = useState("")
-  const {job,current,count,canUndo} = view
+  const {job,current,count,canUndo,paid} = view
   const result = useMemo(()=>current && results(current.report),[current])
   const token = session?.token ?? ""
   const failed = job?.state==="FAILED"
   const pending = !!job && !failed
-  const locked = !!busy || pending
+  const processing = !!busy || pending
+  const editsDisabled = processing || !paid || count>=10
   const load = useCallback(async (original:boolean)=>{
     const response = await api.artifact(token,current!.id,original?"original-preview":"preview")
     return response.arrayBuffer()
@@ -126,7 +127,7 @@ function App() {
     await api.submit(token,{guides:ids,...(preset && {preset}),...(instructions && {notes:instructions})})
   }
   async function download(pdf=false) {
-    const response = await api.artifact(token,current!.id,pdf?"preview":"download")
+    const response = await api.artifact(token,current!.id,pdf?"download-pdf":"download")
     const encoded = response.headers.get("Content-Disposition")?.split("filename*=UTF-8''")[1]
     const blob = await response.blob()
     const link = document.createElement("a")
@@ -163,10 +164,10 @@ function App() {
         {job.report.error ?? "Processing failed"}{job.report.error==="Revision failed" && job.report.stage && " during "+job.report.stage}.
         {current ? " Your current result is unchanged." : job.attempts<3
           ? " You can retry without uploading again." : " No retries left. Delete this session to start over."}
-        {job.attempts<3 && <button className="quiet" disabled={locked}
+        {job.attempts<3 && <button className="quiet" disabled={processing || (!!current && !paid)}
           onClick={()=>action("Retrying",()=>api.retry(token,job.id))}>Retry</button>}
       </div>}
-      {session && !job && !current && <Upload live={session.provider==="openai"} disabled={locked}
+      {session && !job && !current && <Upload live={session.provider==="openai"} disabled={processing}
         start={(...files)=>void action("Checking manuscript",()=>start(...files))}/>}
       {current && result && <div className="results">
         <section className="result-name">
@@ -176,11 +177,11 @@ function App() {
         </section>
         <aside className="panel downloads" aria-label="Download files">
           <h2>Word + PDF</h2>
-          <p>Both files are watermark-free.</p>
-          <button className="primary" disabled={!!busy} onClick={()=>action("Downloading",()=>download())}>
+          <p>{paid ? "Both files are watermark-free." : "One payment unlocks watermark-free downloads and 10 follow-up requests."}</p>
+          <button className="primary" disabled={processing || !paid} onClick={()=>action("Downloading",()=>download())}>
             <Download size={17}/> Download DOCX
           </button>
-          <button className="quiet" disabled={!!busy} onClick={()=>action("Downloading",()=>download(true))}>
+          <button className="quiet" disabled={processing || !paid} onClick={()=>action("Downloading",()=>download(true))}>
             <Download size={17}/> Download PDF
           </button>
         </aside>
@@ -188,29 +189,30 @@ function App() {
         <Summary key={current.id} result={result}/>
         <form className="panel changes" onSubmit={e=>{
           e.preventDefault()
+          if (editsDisabled) return
           void action("Submitting changes",async ()=>{
             await api.submit(token,{currentId:current.id,notes:notes.trim()})
             setNotes("")
           })
         }}>
           <div className="usage"><strong>Follow-up requests used: {count}/10</strong>
-            <button type="button" className="quiet" disabled={locked || !canUndo} onClick={()=>{
+            <button type="button" className="quiet" disabled={processing || !paid || !canUndo} onClick={()=>{
               if (confirm("Undo the latest change? All changes from your last request will be lost. Your change count will stay the same."))
                 void action("Restoring document",()=>api.undo(token,current.id))
             }}><Undo2 size={16}/>Undo</button>
           </div>
           <label htmlFor="changes">Request changes</label>
-          <textarea key={current.id} id="changes" rows={3} disabled={locked || count>=10} maxLength={100000} value={notes}
+          <textarea key={current.id} id="changes" rows={3} disabled={editsDisabled} maxLength={100000} value={notes}
             onChange={e=>{
               const field = e.currentTarget
               field.style.height = "auto"
               field.style.height = field.scrollHeight+2+"px"
               setNotes(field.value)
-            }} placeholder="Describe the formatting you want…"/>
-          <button className="primary" disabled={!notes.trim() || locked || count>=10}>Apply changes <ArrowUp size={17}/></button>
+            }} placeholder={paid ? "Describe the formatting you want…" : "Unlock this document to request changes."}/>
+          <button className="primary" disabled={!notes.trim() || editsDisabled}>Apply changes <ArrowUp size={17}/></button>
           <p>Files expire <time dateTime={view.expiresAt}>{new Date(view.expiresAt).toLocaleString(undefined,
             {dateStyle:"medium",timeStyle:"short"})}</time> (local time).</p>
-          <p>{count >= 10 ? "All follow-up requests used. You can still download your files or undo a correction."
+          <p>{!paid ? "Changes and Undo require payment." : count >= 10 ? "All follow-up requests used. You can still download your files or undo a correction."
             : "Only successful requests count. Undo keeps the count."}</p>
         </form>
       </div>}

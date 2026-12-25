@@ -34,7 +34,8 @@ const settings = z.strictObject({
   request: request.optional(),
 })
 export type Settings = z.infer<typeof settings>
-type Kind = "original" | "guide" | "document" | "preview"
+type Kind = "original" | "guide" | "document" | "preview" | "watermarked"
+type Delivery = "document" | "pdf" | "preview" | "originalPreview"
 type Artifact = { session_id: string, id: string, sha256: string }
 type Lease = { sessionId:string, id: string, lease: string, attempts: number, settings: Settings }
 const hash = (bytes: Uint8Array | string) => createHash("sha256").update(bytes).digest("hex")
@@ -48,7 +49,9 @@ function required<T>(row: T | undefined): T {
 export class Store {
   readonly #db: Pool
   readonly #root: string
-  constructor(config: PoolConfig, root: string) {
+  readonly #mode:Order["mode"]
+  constructor(config: PoolConfig, root: string, mode:Order["mode"]="live") {
+    this.#mode = mode
     this.#db = new Pool(config)
     // An idle connection can disappear on server restart. pg drops it from
     // the pool. Never emit connection details or credential-bearing errors.
@@ -73,7 +76,7 @@ export class Store {
   usageReport(jobId?:string) { return usageReport(this.#db,jobId) }
 
   async beginStep(lease:string,entry:Parameters<typeof beginStep>[2]) {
-    const ticket = await this.#transaction(db=>beginStep(db,lease,entry))
+    const ticket = await this.#transaction(db=>beginStep(db,lease,entry,this.#mode))
     if (ticket.blocked) throw Error("AI budget exceeded")
     let settlement:Promise<void>|undefined
     return (ok:boolean,tokens?:Parameters<typeof finishStep>[3]) =>
@@ -81,7 +84,7 @@ export class Store {
   }
 
   async migrate() {
-    const migrations = await Promise.all(["001","002","003","004","005","006","007"].map(version =>
+    const migrations = await Promise.all(["001","002","003","004","005","006","007","008"].map(version =>
       readFile(new URL("../migrations/"+version+".sql", import.meta.url), "utf8")))
     await this.#transaction(async db => {
       await db.query("SELECT pg_advisory_xact_lock(780015)")
@@ -139,6 +142,7 @@ export class Store {
     const parsed = settings.parse(input)
     return this.#transaction(async db => {
       const owner = await this.#owner(db, credential)
+      if (parent) await this.#requirePaid(db,owner)
       if (requestId) {
         const previous = (await db.query(`
           SELECT r.id, (r.parent_id IS NOT DISTINCT FROM $3::uuid AND settings=$4::jsonb
@@ -153,7 +157,8 @@ export class Store {
       const available = await db.query(`
         SELECT s.change_count FROM sessions s LEFT JOIN revisions j ON j.id=s.job_id
         WHERE s.id=$1 AND current_id IS NOT DISTINCT FROM $2::uuid
-          AND (job_id IS NULL OR j.state='FAILED')`,[owner,parent])
+          AND (job_id IS NULL OR ($2::uuid IS NOT NULL AND j.state='FAILED'))
+          AND ${live}`,[owner,parent])
       if (!available.rowCount) throw Error("Conflict")
       if (parent && available.rows[0].change_count >= 10) throw Error("Correction limit")
       const guides = await this.#guides(db,owner,parsed.guides)
@@ -177,13 +182,15 @@ export class Store {
       [hash(credential)])).rows[0])
   }
 
-  hasAccess(credential:string, mode:Order["mode"]) {
-    return this.#transaction(async db => {
-      const owner = await this.#owner(db,credential)
-      return (await db.query(`
-        SELECT 1 FROM sessions s JOIN payment_orders o ON o.session_id=s.id
-        WHERE s.id=$1 AND ${live} AND o.state='paid' AND o.mode=$2`,[owner,mode])).rowCount === 1
-    })
+  async #requirePaid(db:PoolClient, owner:string) {
+    required((await db.query(`SELECT 1 FROM sessions WHERE id=$1 AND ${live} AND paid_order(id,$2)`,
+      [owner,this.#mode])).rows[0])
+  }
+
+  async hasAccess(credential:string, mode:Order["mode"]) {
+    return required((await this.#db.query<{paid:boolean}>(`
+      SELECT paid_order(id,$2) AS paid FROM sessions WHERE credential_hash=$1 AND ${live}`,
+      [hash(credential),mode])).rows[0]).paid
   }
 
   reserveOrder(credential:string, price:Omit<Order,"id">) {
@@ -253,14 +260,16 @@ export class Store {
     return required((await this.#db.query(`
       SELECT (SELECT filename FROM artifacts WHERE session_id=s.id AND kind='original') AS filename,
         s.expires_at AS "expiresAt",current_id AS "currentId",job_id AS "jobId",change_count AS "changeCount",
-        (r.parent_id IS NOT NULL AND (job_id IS NULL OR j.state='FAILED')) AS "canUndo"
+        paid_order(s.id,$2) AS paid,
+        (paid_order(s.id,$2) AND r.parent_id IS NOT NULL AND (job_id IS NULL OR j.state='FAILED')) AS "canUndo"
       FROM sessions s LEFT JOIN revisions r ON r.id=current_id LEFT JOIN revisions j ON j.id=job_id
-      WHERE credential_hash=$1 AND ${live}`,[hash(credential)])).rows[0])
+      WHERE credential_hash=$1 AND ${live}`,[hash(credential),this.#mode])).rows[0])
   }
 
   undo(credential:string, expected:string) {
     return this.#transaction(async db=>{
       const owner = await this.#owner(db,credential)
+      await this.#requirePaid(db,owner)
       const moved = await db.query(`
         UPDATE sessions s SET current_id=r.parent_id,job_id=NULL FROM revisions r
         WHERE s.id=$1 AND current_id=$2 AND r.id=current_id AND r.parent_id IS NOT NULL
@@ -282,7 +291,9 @@ export class Store {
       const owner = await this.#owner(db,credential)
       required((await db.query(`UPDATE revisions r SET state='QUEUED',report='{}'
         FROM sessions s WHERE s.id=r.session_id AND s.id=$1 AND ${live}
-          AND r.id=$2 AND job_id=r.id AND state='FAILED' AND attempts<3 RETURNING r.id`,[owner,id])).rows[0])
+          AND r.id=$2 AND job_id=r.id AND state='FAILED' AND attempts<3
+          AND r.parent_id IS NOT DISTINCT FROM s.current_id
+          AND (r.parent_id IS NULL OR paid_order(s.id,$3)) RETURNING r.id`,[owner,id,this.#mode])).rows[0])
     })
   }
 
@@ -311,13 +322,14 @@ export class Store {
       WHERE credential_hash=$1 AND ${live} ORDER BY r.created_at,r.id`, [hash(credential)])).rows
   }
 
-  async download(credential: string, revision: string, kind: "document" | "preview" | "originalPreview") {
+  async download(credential: string, revision: string, kind: Delivery) {
     return (await this.downloadFile(credential,revision,kind)).bytes
   }
 
-  async downloadFile(credential: string, revision: string, kind: "document" | "preview" | "originalPreview") {
+  async downloadFile(credential: string, revision: string, kind: Delivery) {
     return this.#transaction(async db => {
       const owner = await this.#owner(db, credential)
+      if (kind==="document" || kind==="pdf") await this.#requirePaid(db,owner)
       // Count only completed versions, including previous branches after Undo.
       const row = required((await db.query<Artifact & {original_name:string|null, version:number}>(`
         SELECT a.*, original.filename AS original_name,
@@ -325,9 +337,12 @@ export class Store {
             AND (v.created_at,v.id)<=(r.created_at,r.id)) AS version
         FROM artifacts a JOIN revisions r USING(session_id)
         JOIN artifacts original ON original.session_id=r.session_id AND original.id=r.original_id
-        WHERE r.session_id=$1 AND r.id=$2 AND r.state='READY' AND r.id=(SELECT current_id FROM sessions WHERE id=$1)
+        WHERE r.session_id=$1 AND r.id=$2 AND r.state='READY' AND r.id=(SELECT current_id FROM sessions WHERE id=$1 AND ${live})
           AND a.id=CASE $3::text WHEN 'document' THEN r.document_id
-            WHEN 'preview' THEN r.preview_id WHEN 'originalPreview' THEN r.original_preview_id END`, [owner, revision, kind])).rows[0])
+            WHEN 'pdf' THEN r.preview_id WHEN 'preview' THEN r.watermarked_id
+            WHEN 'originalPreview' THEN r.original_watermarked_id END
+          AND a.kind=CASE $3::text WHEN 'document' THEN 'document'
+            WHEN 'pdf' THEN 'preview' ELSE 'watermarked' END`, [owner, revision, kind])).rows[0])
       return {bytes:await this.#read(row),filename:row.original_name,version:row.version}
     })
   }
@@ -338,12 +353,12 @@ export class Store {
     const row = (await this.#db.query<Lease>(`
       WITH candidate AS (
         SELECT r.id FROM revisions r JOIN sessions s ON s.id=r.session_id
-        WHERE ${live} AND attempts<3 AND (state='QUEUED' OR lease_until <= clock_timestamp())
+        WHERE ${live} AND (r.parent_id IS NULL OR paid_order(s.id,$1)) AND attempts<3 AND (state='QUEUED' OR lease_until <= clock_timestamp())
         ORDER BY r.created_at,r.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED
       )
       UPDATE revisions r SET state='ANALYZING', attempts=attempts+1,
         lease=gen_random_uuid(), lease_until=clock_timestamp()+interval '60 seconds'
-      FROM candidate c WHERE r.id=c.id RETURNING r.session_id AS "sessionId",r.id,lease,attempts,settings`)).rows[0]
+      FROM candidate c WHERE r.id=c.id RETURNING r.session_id AS "sessionId",r.id,lease,attempts,settings`,[this.#mode])).rows[0]
     if (row) row.settings = settings.parse(row.settings)
     return row
   }
@@ -377,20 +392,23 @@ export class Store {
 
   // Only called by the worker after validation and rendering of the same candidate.
   async publish(lease: string, document: Uint8Array, preview: Uint8Array,
-    extra?: {originalPreview:Uint8Array, report:Report}) {
+    extra: {watermarked:Uint8Array, originalWatermarked:Uint8Array, report:Report}) {
     return this.#transaction(async db => {
       const owner = required((await db.query<{session_id:string}>(`
         SELECT session_id FROM sessions s JOIN revisions r ON r.session_id=s.id
-        WHERE lease=$1 AND lease_until>clock_timestamp() AND ${live} FOR UPDATE OF s,r`, [lease])).rows[0]).session_id
+        WHERE lease=$1 AND lease_until>clock_timestamp() AND ${live}
+          AND (r.parent_id IS NULL OR paid_order(s.id,$2)) FOR UPDATE OF s,r`, [lease,this.#mode])).rows[0]).session_id
       const doc = await this.#write(db, owner, "document", document)
       const pdf = await this.#write(db, owner, "preview", preview)
-      const original = extra && await this.#write(db,owner,"preview",extra.originalPreview)
+      const marked = await this.#write(db,owner,"watermarked",extra.watermarked)
+      const original = await this.#write(db,owner,"watermarked",extra.originalWatermarked)
       const published = required((await db.query(`UPDATE revisions SET document_id=$2,preview_id=$3,
-        original_preview_id=$4,report=COALESCE($5::jsonb,report),
+        watermarked_id=$4,original_watermarked_id=$5,report=$6::jsonb,
         state='READY',lease=NULL,lease_until=NULL FROM sessions s
         WHERE s.id=session_id AND lease=$1 AND lease_until>clock_timestamp() AND ${live}
         AND s.job_id=revisions.id AND s.current_id IS NOT DISTINCT FROM revisions.parent_id
-        RETURNING revisions.id`, [lease, doc, pdf, original, extra && json(extra.report)])).rows[0])
+        AND (revisions.parent_id IS NULL OR paid_order(s.id,$7))
+        RETURNING revisions.id`, [lease,doc,pdf,marked,original,json(extra.report),this.#mode])).rows[0])
       await db.query(`UPDATE usage_steps SET outcome='success'
         WHERE revision_id=$1 AND step='publication' AND outcome='pending'
         AND attempt=(SELECT attempts FROM revisions WHERE id=$1)`,[published.id])

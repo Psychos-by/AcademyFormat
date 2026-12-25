@@ -4,9 +4,9 @@ import { Store } from "@academy/persistence"
 import { createApi, workOnce } from "@academy/server"
 import { temporaryPostgres } from "./postgres.ts"
 
-export async function localServer(provider:AnalysisProvider,usageKey?:string) {
+export async function localServer(provider:AnalysisProvider,usageKey?:string, paymentMode?:"mock") {
   const pg = temporaryPostgres()
-  const store = new Store(pg.config, pg.root)
+  const store = new Store(pg.config, pg.root, paymentMode)
   const app = createApi(store,"offline",usageKey)
   let stopping = false
   let worker:Promise<void> | undefined
@@ -34,7 +34,7 @@ export async function localServer(provider:AnalysisProvider,usageKey?:string) {
     await store.migrate()
     const base = await app.listen({host:"127.0.0.1",port:0})
     worker = run()
-    return {base,close}
+    return {base,close,store}
   } catch (error) {
     await close()
     throw error

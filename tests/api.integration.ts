@@ -13,6 +13,8 @@ import { Store } from "@academy/persistence"
 import { prepareRevision } from "@academy/preview"
 import { fixture, withoutToc } from "./fixtures/docx.ts"
 import { temporaryPostgres } from "./fixtures/postgres.ts"
+import { payments } from "../packages/server/src/payments.ts"
+import { MockPaymentProvider, unlock } from "./fixtures/payment.ts"
 import { scriptedProvider } from "./fixtures/provider.ts"
 
 const sha = (bytes:Uint8Array) => createHash("sha256").update(bytes).digest("hex")
@@ -47,9 +49,113 @@ function apiRequests(base:()=>string) {
   return {request,post,session,get,upload,submit}
 }
 
+async function checkPreviews(request:ReturnType<typeof apiRequests>["request"], owner:string, path:string,
+  report:{pages:number, originalPages:number, previewHash:string, originalPreviewHash:string,
+    watermarkedHash:string, originalWatermarkedHash:string}, expectLandscape=false) {
+  const { getDocument, OPS } = await import("pdfjs-dist/legacy/build/pdf.mjs")
+  for (const [part,hash,clean,count] of [
+    ["preview",report.watermarkedHash,report.previewHash,report.pages],
+    ["original-preview",report.originalWatermarkedHash,report.originalPreviewHash,report.originalPages],
+  ] as const) {
+    const bytes = await request(owner,path+"/"+part,200)
+    assert.equal(sha(bytes),hash)
+    assert.notEqual(hash,clean)
+    const task = getDocument({data:Uint8Array.from(bytes),verbosity:0})
+    try {
+      const pdf = await task.promise
+      assert.equal(pdf.numPages,count)
+      assert.deepEqual(Object.keys(await pdf.getAttachments() ?? {}),[])
+      let landscape = false
+      for (let n=1;n<=count;n++) {
+        const page = await pdf.getPage(n)
+        const {width,height} = page.getViewport({scale:1})
+        if (width>height) landscape = true
+        assert.equal((await page.getTextContent()).items.length,0)
+        assert.equal((await page.getAnnotations()).length,0)
+        const {fnArray} = await page.getOperatorList()
+        assert.equal(fnArray.filter(code=>code===OPS.paintImageXObject).length,1)
+        page.cleanup()
+      }
+      if (expectLandscape) assert.ok(landscape)
+    } finally { await task.destroy() }
+  }
+}
+
+test("P27 locked previews, unchanged retry and no unpaid work or clean fallback",async t=>{
+  const {config,root,sql,stop} = temporaryPostgres()
+  const store = new Store(config,root,"mock")
+  const app = createApi(store)
+  t.after(async ()=>{
+    await app.close()
+    await store.close()
+    stop()
+  })
+  await store.migrate()
+  const base = await app.listen({host:"127.0.0.1",port:0})
+  const {request,post,session,get,submit,upload} = apiRequests(()=>base)
+  const owner = await session()
+  const mock = scriptedProvider()
+  await upload(owner,"C")
+  const job = await submit(owner,{notes:"Font 12"})
+  // Corrupt the rasterizer input with a matching digest, past the render hash check.
+  await workOnce(store,mock,async (...args)=>{
+    const rendered = await prepareRevision(...args)
+    const preview = Buffer.from("invalid PDF")
+    return {...rendered,preview,previewHash:sha(preview)}
+  })
+  const failed = await get(owner,job)
+  assert.equal(failed.state,"FAILED")
+  assert.equal(failed.report.stage,"watermark")
+  for (const route of ["download","download-pdf","preview","original-preview"])
+    await request(owner,job+"/"+route,404)
+  await request(owner,"revisions",409,{requestId:randomUUID(),notes:"Font 14"})
+  const initialSettings = sql("SELECT settings FROM revisions")
+  await post(owner,job+"/retry",{})
+  assert.equal(sql("SELECT settings FROM revisions"),initialSettings)
+  await workOnce(store,mock)
+  const ready = await get(owner,job)
+  assert.equal(ready.state,"READY",ready.report.stage)
+  await checkPreviews(request,owner,job,ready.report,true)
+
+  const before = await get(owner,"session")
+  assert.equal(before.paid,false)
+  assert.equal(before.changeCount,0)
+  const calls = {...mock.calls}
+  const usage = ()=>sql("SELECT count(*),sum(reserved) FROM usage_steps")
+  const baseline = usage()
+  async function locked() {
+    await request(owner,job+"/download",404)
+    await request(owner,job+"/download-pdf",404)
+    await request(owner,"revisions",404,{requestId:randomUUID(),currentId:ready.id,notes:"Font 14"})
+    await request(owner,"revisions",409,{requestId:randomUUID(),notes:"Font 14"})
+    await request(owner,"undo",404,{currentId:ready.id,confirmed:true})
+    await request(owner,job+"/retry",404,{})
+    assert.equal(await workOnce(store,mock),false)
+    assert.deepEqual(await get(owner,"session"),before)
+    assert.equal(sql("SELECT count(*) FROM revisions"),"1")
+    assert.equal(usage(),baseline)
+    assert.deepEqual(mock.calls,calls)
+  }
+  await locked()
+  const payment = new MockPaymentProvider()
+  const service = payments(store,payment,{PLN:1234})
+  const order = await service.reserve(owner,"PLN")
+  for (const status of ["pending","cancelled","failed","refunded"] as const) {
+    payment.set(order,{status})
+    await service.reconcile(order.id)
+    await locked()
+  }
+
+  sql("UPDATE revisions SET watermarked_id=NULL, original_watermarked_id=NULL")
+  await request(owner,job+"/preview",404)
+  await request(owner,job+"/original-preview",404)
+  await request(owner,"session",204)
+  assert.deepEqual(readdirSync(root),[])
+})
+
 test("P13a native API and worker", async t=>{
   const {temp,root,config,sql,pg,stop} = temporaryPostgres()
-  let store = new Store(config, root)
+  let store = new Store(config,root,"mock")
   let app = createApi(store)
   t.after(async () => {
     await app.close()
@@ -94,13 +200,15 @@ test("P13a native API and worker", async t=>{
   const status = ()=>get(a,"session")
   const {expiresAt} = await status()
   assert.ok(Math.abs(Date.parse(expiresAt)-Date.now()-14*86400000)<120000)
-  assert.deepEqual(await status(),{expiresAt,filename:"test.docx",currentId:ready.id,jobId:null,changeCount:0,canUndo:false})
+  assert.deepEqual(await status(),{paid:false,expiresAt,filename:"test.docx",currentId:ready.id,jobId:null,changeCount:0,canUndo:false})
   await request(a,path+"/review",404,{})
   await request(a,"revisions",404)
+  await checkPreviews(request,a,path,ready.report)
+  await unlock(store,a)
   await request(a,"undo",409,{currentId:ready.id,confirmed:true})
   assert.equal(ready.parent_id,undefined)
   const structure = provider.calls.structure
-  for (const [part,key] of [["download","documentHash"],["original-preview","originalPreviewHash"],["preview","previewHash"]] as const) {
+  for (const [part,key] of [["download","documentHash"],["download-pdf","previewHash"],["original-preview","originalWatermarkedHash"],["preview","watermarkedHash"]] as const) {
     await request(b,path+"/"+part,404)
     const bytes = await request(a,path+"/"+part,200)
     assert.equal(sha(bytes),ready.report[key])
@@ -118,11 +226,19 @@ test("P13a native API and worker", async t=>{
   assert.equal(sha(await request(a,path+"/download",200)),ready.report.documentHash)
   assert.deepEqual((await get(a,path)).report.comparison,ready.report.comparison)
   await request(a,child+"/download",404)
+  // Simulate loss of paid access while a failed child is still retriable.
+  sql("UPDATE payment_orders SET state='review' WHERE state='paid'")
+  await request(a,child+"/retry",404,{})
+  await request(a,"revisions",404,update)
+  assert.deepEqual(await get(a,child),failed)
+  assert.equal(await workOnce(store,provider),false)
+  sql("UPDATE payment_orders SET state='paid' WHERE state='review'")
   await post(a,child+"/retry",{})
   const lost = (await store.claim())!
   sql("UPDATE revisions SET lease_until=now()-interval '1 minute' WHERE lease IS NOT NULL")
   await Promise.all([workOnce(store,provider),workOnce(store,provider)])
-  await assert.rejects(store.publish(lost.lease,Buffer.from("late"),Buffer.from("late")))
+  const late = Buffer.from("late")
+  await assert.rejects(store.publish(lost.lease,late,late,{watermarked:late,originalWatermarked:late,report:{}}))
   const revised = await get(a,child)
   assert.equal(revised.state,"READY",JSON.stringify(revised.report.stage))
   assert.deepEqual(revised.report.comparison.items.map((item:{category:string})=>item.category),
@@ -147,7 +263,13 @@ test("P13a native API and worker", async t=>{
   assert.deepEqual(borders(changed),borders(revised))
   const undo = {currentId:changed.id,confirmed:true}
   await request(a,"undo",400,{...undo,confirmed:false})
-  await request(b,"undo",409,undo)
+  await request(b,"undo",404,undo)
+  sql("UPDATE payment_orders SET state='review' WHERE state='paid'")
+  await request(a,"undo",404,undo)
+  await request(a,second+"/download",404)
+  await request(a,second+"/download-pdf",404)
+  assert.equal((await status()).currentId,changed.id)
+  sql("UPDATE payment_orders SET state='paid' WHERE state='review'")
   await request(a,"undo",409,{...undo,currentId:revised.id})
   assert.equal((await status()).currentId,changed.id)
   await post(a,"undo",undo,200)
@@ -155,14 +277,15 @@ test("P13a native API and worker", async t=>{
   await request(a,second,404)
   await request(a,second+"/preview",404)
   await request(a,second+"/download",404)
+  await request(a,second+"/download-pdf",404)
   await app.close()
   await store.close()
   pg("restart","-m","fast")
-  store = new Store(config,root)
+  store = new Store(config,root,"mock")
   await store.migrate()
   app = createApi(store)
   base = await listen()
-  assert.deepEqual(await status(),{expiresAt,filename:"test.docx",currentId:revised.id,jobId:null,changeCount:2,canUndo:true})
+  assert.deepEqual(await status(),{paid:true,expiresAt,filename:"test.docx",currentId:revised.id,jobId:null,changeCount:2,canUndo:true})
   assert.equal(sha(await request(a,child+"/download",200)),revised.report.documentHash)
   assert.deepEqual((await get(a,child)).report.comparison,revised.report.comparison)
   const third = await submit(a,{currentId:revised.id,notes:"italic captions"})
@@ -180,7 +303,7 @@ test("P13a native API and worker", async t=>{
   assert.equal((await get(a,unsupported)).report.error,"No applicable changes")
   assert.equal((await status()).currentId,caption.id)
   for (const currentId of [caption.id,revised.id]) await post(a,"undo",{currentId,confirmed:true},200)
-  assert.deepEqual(await status(),{expiresAt,filename:"test.docx",currentId:ready.id,jobId:null,changeCount:3,canUndo:false})
+  assert.deepEqual(await status(),{paid:true,expiresAt,filename:"test.docx",currentId:ready.id,jobId:null,changeCount:3,canUndo:false})
   await request(a,unsupported+"/retry",404,{})
   await request(a,"revisions",409,update)
   sql("UPDATE sessions SET change_count=9 WHERE current_id IS NOT NULL")
@@ -210,6 +333,8 @@ test("P13a native API and worker", async t=>{
   assert.equal(sectionSize(baseResult,"introduction").source.kind,"guide")
   assert.equal(sectionSize(baseResult,"abstract").value,12)
   assert.equal(sectionSize(baseResult,"abstract").source.kind,"preset")
+  await checkPreviews(request,b,selected,baseResult.report)
+  await unlock(store,b)
   const corrected = await submit(b,{currentId:baseResult.id,notes:"Font 12"})
   await workOnce(store,provider)
   const correction = await get(b,corrected)
@@ -338,7 +463,7 @@ test("P13a native API and worker", async t=>{
 
 test("P19 publish one editable contents field on request and restore the pair on Undo",async t=>{
   const {root,config,stop} = temporaryPostgres()
-  const store = new Store(config,root)
+  const store = new Store(config,root,"mock")
   const app = createApi(store)
   t.after(async ()=>{
     await app.close()
@@ -356,7 +481,7 @@ test("P19 publish one editable contents field on request and restore the pair on
     assert.equal(state,"READY",report.stage)
     assert.equal(report.originalHash,sha(original))
     const doc = await request(owner,path+"/download",200)
-    const preview = await request(owner,path+"/preview",200)
+    const preview = await request(owner,path+"/download-pdf",200)
     assert.equal(sha(doc),report.documentHash)
     assert.equal(sha(preview),report.previewHash)
     const xml = strFromU8(unzipSync(doc)["word/document.xml"]!)
@@ -400,6 +525,7 @@ test("P19 publish one editable contents field on request and restore the pair on
       {guides:[(await post(owner,"guides",Buffer.from("A table of contents is required."),201,"guide.txt")).id]}
     const job = await submit(owner,input)
     await workOnce(store,mock)
+    await unlock(store,owner)
     const initial = await check(owner,job,source)
     if (source==="note") {
       const next = await submit(owner,{currentId:initial.id,notes:"Font 14"})
@@ -416,6 +542,7 @@ test("P19 publish one editable contents field on request and restore the pair on
   await post(owner,"manuscript",original,201,"thesis.docx")
   const job = await submit(owner,{notes:"Font 12"})
   await workOnce(store,mock)
+  await unlock(store,owner)
   await check(owner,job)
   await request(owner,"session",204)
 })

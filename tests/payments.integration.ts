@@ -9,10 +9,11 @@ const sample:Settings = {
   schemaVersion:1, analysisVersion:"v1", roles:[], rules:[], operations:[], guides:[],
 }
 const bytes = Buffer.from("synthetic")
+const derivatives = { watermarked:Buffer.from("marked"),originalWatermarked:Buffer.from("before"),report:{} }
 
 test("P24 orders and paid access", async t => {
   const db = temporaryPostgres()
-  let store = new Store(db.config,db.root)
+  let store = new Store(db.config,db.root,"mock")
   t.after(async () => { await store.close(); db.stop() })
   await store.migrate()
   const provider = new MockPaymentProvider()
@@ -22,7 +23,7 @@ test("P24 orders and paid access", async t => {
     const owner = await store.createSession()
     await store.upload(owner,"original",bytes)
     await store.enqueue(owner,sample)
-    await store.publish((await store.claim())!.lease,bytes,bytes)
+    await store.publish((await store.claim())!.lease,bytes,bytes,derivatives)
     return owner
   }
 
@@ -74,10 +75,10 @@ test("P24 orders and paid access", async t => {
     assert.deepEqual(initial.expiresAt,deadline)
     assert.equal(initial.changeCount,0)
     await store.enqueue(a,sample,initial.currentId)
-    await store.publish((await store.claim())!.lease,bytes,bytes)
+    await store.publish((await store.claim())!.lease,bytes,bytes,derivatives)
     await store.close()
     db.pg("restart","-m","fast")
-    store = new Store(db.config,db.root)
+    store = new Store(db.config,db.root,"mock")
     service = payments(store,provider,catalog)
     assert.equal(await service.reconcile(order.id),"duplicate")
     assert.equal(await store.hasAccess(a,"mock"),true)
@@ -85,7 +86,7 @@ test("P24 orders and paid access", async t => {
     let parent = (await store.status(a)).currentId
     for (let count=2; count<=10; count++) {
       parent = await store.enqueue(a,sample,parent)
-      await store.publish((await store.claim())!.lease,bytes,bytes)
+      await store.publish((await store.claim())!.lease,bytes,bytes,derivatives)
       assert.equal((await store.status(a)).changeCount,count)
     }
     assert.equal(await service.reconcile(order.id),"duplicate")

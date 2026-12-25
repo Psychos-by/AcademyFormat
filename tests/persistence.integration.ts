@@ -6,6 +6,7 @@ import { execFileSync } from "node:child_process"
 import { mkdtempSync, rmSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { Store, type Settings } from "../packages/persistence/src/index.ts"
+import { unlock } from "./fixtures/payment.ts"
 
 const sample: Settings = {
   schemaVersion: 1, analysisVersion: "v1", roles: [], rules: [], operations: [], guides: [],
@@ -13,6 +14,7 @@ const sample: Settings = {
 const original = Buffer.from("source")
 const result = Buffer.from("formatted")
 const preview = Buffer.from("rendered")
+const derivatives = { watermarked:Buffer.from("marked"),originalWatermarked:Buffer.from("marked original"),report:{} }
 
 test("T10 and T11 storage, lease recovery and restart", async t => {
   const temp = mkdtempSync("/tmp/academy-pg-")
@@ -23,7 +25,7 @@ test("T10 and T11 storage, lease recovery and restart", async t => {
   const sql = (statement:string) =>
     run("psql","-X","-h",temp,"-p","5432","-U","academy","-d","postgres","-Atc",statement).trim()
   const config = { host:temp, port:5432, user:"academy", database:"postgres", ssl:false }
-  let store = new Store(config, root)
+  let store = new Store(config, root,"mock")
   let started = false
   t.after(async () => {
     await store.close()
@@ -42,11 +44,28 @@ test("T10 and T11 storage, lease recovery and restart", async t => {
     const legacy = await store.createSession()
     sql("UPDATE sessions SET change_count=3, expires_at=now()+interval '1 hour'")
     const deadline = sql("SELECT expires_at FROM sessions")
+    // Simulate a pre-enforcement result and an unpaid child awaiting a worker.
+    await store.upload(legacy,"original",original)
+    const current = await store.enqueue(legacy,sample)
+    sql(`INSERT INTO artifacts(session_id,id,kind,sha256,size_bytes)
+      SELECT id,gen_random_uuid(),'document','legacy',1 FROM sessions;
+      INSERT INTO artifacts(session_id,id,kind,sha256,size_bytes)
+      SELECT id,gen_random_uuid(),'preview','legacy',1 FROM sessions;
+      UPDATE revisions SET state='READY',document_id=(SELECT id FROM artifacts WHERE kind='document'),
+        preview_id=(SELECT id FROM artifacts WHERE kind='preview');
+      INSERT INTO revisions(session_id,id,original_id,parent_id,settings)
+        SELECT session_id,gen_random_uuid(),original_id,id,settings FROM revisions;
+      UPDATE sessions SET current_id=job_id,job_id=(SELECT id FROM revisions WHERE parent_id IS NOT NULL)`)
     await Promise.all([store.migrate(), store.migrate()])
-    assert.equal(sql("SELECT count(*) FROM migrations"),"7")
+    assert.equal(sql("SELECT count(*) FROM migrations"),"8")
     assert.equal(await store.hasAccess(legacy,"mock"),false)
     assert.equal(sql("SELECT expires_at FROM sessions"),deadline)
     assert.equal((await store.status(legacy)).changeCount,3)
+    const migrated = await store.status(legacy)
+    assert.equal(migrated.currentId,current)
+    assert.equal((await store.revision(legacy,migrated.jobId)).state,"FAILED")
+    await assert.rejects(store.retry(legacy,migrated.jobId))
+    await assert.rejects(store.download(legacy,current,"preview"),/Unavailable/)
     await store.revoke(legacy)
   })
   const a = await store.createSession()
@@ -70,20 +89,24 @@ test("T10 and T11 storage, lease recovery and restart", async t => {
   assert.equal(retry.attempts,2)
   assert.equal(retry.id,id)
   assert.deepEqual(await store.inputs(retry.lease),{ original,guides:[Buffer.from("guide")] })
-  await assert.rejects(store.publish(first.lease,result,preview))
-  await assert.rejects(store.publish(retry.lease,result,Buffer.alloc(0)))
+  await assert.rejects(store.publish(first.lease,result,preview,derivatives))
+  await assert.rejects(store.publish(retry.lease,result,Buffer.alloc(0),derivatives))
   await assert.rejects(store.download(a,id,"document"))
-  const winners = await Promise.allSettled([store.publish(retry.lease,result,preview),
-    store.publish(retry.lease,result,preview)])
+  const winners = await Promise.allSettled([store.publish(retry.lease,result,preview,derivatives),
+    store.publish(retry.lease,result,preview,derivatives)])
   assert.equal(winners.filter(w => w.status==="fulfilled").length,1)
   assert.equal(sql("SELECT count(*) FROM revisions WHERE state='READY'"),"1")
   await store.close()
   pg("restart","-m","fast")
-  store = new Store(config, root)
+  store = new Store(config, root,"mock")
   await store.migrate()
   assert.deepEqual(await store.history(a),[{ id, state:"READY", parent_id:null }])
+  await assert.rejects(store.download(a,id,"document"))
+  await assert.rejects(store.download(a,id,"pdf"))
+  assert.deepEqual(await store.download(a,id,"preview"),derivatives.watermarked)
+  await unlock(store,a)
   assert.deepEqual(await store.download(a,id,"document"),result)
-  assert.deepEqual(await store.download(a,id,"preview"),preview)
+  assert.deepEqual(await store.download(a,id,"pdf"),preview)
   assert.deepEqual(await store.history(b),[])
   await assert.rejects(store.download(b,id,"document"))
   await assert.rejects(store.enqueue(b,sample,id))
@@ -103,6 +126,33 @@ test("T10 and T11 storage, lease recovery and restart", async t => {
   await assert.rejects(store.download(a,id,"document"),/integrity/)
   await store.revoke(a)
   await store.revoke(b)
+
+  await t.test("P27 revoked access blocks claims, usage and publication of paid edits",async () => {
+    const owner = await store.createSession()
+    await store.upload(owner,"original",original)
+    const id = await store.enqueue(owner,sample)
+    await store.publish((await store.claim())!.lease,result,preview,derivatives)
+    await unlock(store,owner)
+    const production = new Store(config,root)
+    try {
+      assert.equal((await production.status(owner)).paid,false)
+      await assert.rejects(production.download(owner,id,"pdf"))
+      await assert.rejects(production.enqueue(owner,sample,id))
+    } finally { await production.close() }
+    await store.enqueue(owner,sample,id)
+    sql("UPDATE payment_orders SET state='review' WHERE session_id IS NOT NULL")
+    assert.equal(await store.claim(),undefined)
+    sql("UPDATE payment_orders SET state='paid' WHERE session_id IS NOT NULL")
+    const {lease} = (await store.claim())!
+    sql("UPDATE payment_orders SET state='review' WHERE session_id IS NOT NULL")
+    await assert.rejects(store.beginStep(lease,{step:"requirements",kind:"openai",reserve:100}))
+    assert.equal(sql("SELECT count(*) FROM usage_steps"),"0")
+    await assert.rejects(store.publish(lease,result,preview,derivatives))
+    assert.equal((await store.status(owner)).currentId,id)
+    assert.equal((await store.status(owner)).changeCount,0)
+    assert.equal(sql("SELECT count(*) FROM artifacts WHERE kind='document'"),"1")
+    await store.revoke(owner)
+  })
 
   await t.test("durable analysis, manual retry and atomic original preview", async () => {
     const owner = await store.createSession()
@@ -141,12 +191,12 @@ test("T10 and T11 storage, lease recovery and restart", async t => {
       await store.progress(third.lease,stage,{stage})
       assert.equal((await store.revision(owner,id)).state,stage)
     }
-    await assert.rejects(store.publish(third.lease,result,preview,{originalPreview:Buffer.alloc(0),report:{}}))
+    await assert.rejects(store.publish(third.lease,result,preview,{...derivatives,originalWatermarked:Buffer.alloc(0)}))
     await assert.rejects(store.download(owner,id,"preview"))
-    await store.publish(third.lease,result,preview,{originalPreview:original,report:{pages:2}})
+    await store.publish(third.lease,result,preview,{...derivatives,report:{pages:2}})
     assert.deepEqual((await store.revision(owner,id)).report,{pages:2})
-    assert.deepEqual(await store.download(owner,id,"preview"),preview)
-    assert.deepEqual(await store.download(owner,id,"originalPreview"),original)
+    assert.deepEqual(await store.download(owner,id,"preview"),derivatives.watermarked)
+    assert.deepEqual(await store.download(owner,id,"originalPreview"),derivatives.originalWatermarked)
     await assert.rejects(store.download(other,id,"originalPreview"))
     await store.upload(other,"original",original)
     await store.enqueue(other,sample)
@@ -176,13 +226,13 @@ test("T10 and T11 storage, lease recovery and restart", async t => {
         await store.upload(owner,"original",original)
         const revision = await store.enqueue(owner,sample)
         const job = state==="queued" ? undefined : (await store.claim())!
-        if (state==="ready") await store.publish(job!.lease,result,preview)
+        if (state==="ready") await store.publish(job!.lease,result,preview,derivatives)
         if (reason==="delete") await store.revoke(owner)
         else sql("UPDATE sessions SET expires_at=now()-interval '1 second'")
         assert.deepEqual(await store.history(owner),[])
         await assert.rejects(store.download(owner,revision,"document"))
         if (job) {
-          await assert.rejects(store.publish(job.lease,result,preview))
+          await assert.rejects(store.publish(job.lease,result,preview,derivatives))
           await assert.rejects(store.inputs(job.lease))
           await assert.rejects(store.getCache(job.lease,"test"))
           await assert.rejects(store.setCache(job.lease,"test",{}))

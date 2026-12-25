@@ -13,7 +13,7 @@ const estimate = (t:Total)=>t.unknown===0 ? money(t.cost) :
 const names:Record<string,string> = {
   inputs:"Read files",structure:"Classify structure",requirements:"Extract requirements",
   resolve:"Resolve conflict",planning:"Plan changes",formatting:"Format document",
-  validation:"Validate result",rendering:"Render previews",publication:"Publish result",
+  validation:"Validate result",rendering:"Render previews",watermark:"Watermark previews",publication:"Publish result",
 }
 
 function Summary({total:t}:{total:Total}) {

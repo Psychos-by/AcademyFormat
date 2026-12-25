@@ -29,7 +29,7 @@ The initial install needs registry access unless the store is populated. Run `pn
 
 Run `node tests/probe.ts` to generate synthetic comparison documents in `artifacts/probe/`. See the [P02 comparison](docs/evidence/P02.md) for optional rendering commands. The probes only support their own generated inputs.
 
-## Try the full workflow locally
+## Try the preview workflow locally
 
 For the scripted demo on macOS, install the pinned dependencies above and have PostgreSQL tools (`initdb`, `pg_ctl`, `psql`) on PATH and LibreOffice installed under /Applications. Use synthetic data. From the repository root run
 
@@ -41,15 +41,14 @@ Open [the demo](http://127.0.0.1:5178/) in a fresh tab. This starts the browser 
 
 1. Choose `manuscript.docx` and both `guide-12.txt` and `guide-14.txt`. Click **Format document**.
 2. On page 2 compare **Original** and **Formatted**. The report shows one changed paragraph and the winning guide. Its font size went from 11 pt to 14 pt. Follow-up requests start at zero.
-3. Request `12 pt body text and minimal table borders`, then `14 pt body text` separately. Inspect the borders on page 2. Try **Download DOCX**.
-4. Cancel **Undo**, then confirm it. Reload the tab. Expect three formatted items (one paragraph and two tables) and two follow-up requests used. Request `Italic captions` to use a third request.
-5. Use **Delete session** to start over. Ctrl+C stops the demo and removes its temporary database and session files. Generated sample inputs remain in the ignored directory.
+3. Check that the marks remain visible when zooming. Downloads, changes and Undo stay locked. Checkout is not connected yet. Run `pnpm test:browser` with the prerequisites below to exercise the unlocked workflow with a test-only provider.
+4. Use **Delete session** to start over. Ctrl+C stops the demo and removes its temporary database and session files. Generated sample inputs remain in the ignored directory.
 
-**Formatting standard** starts empty. Select **APA 7** or **APA 7 (Polish)** to use it alone or with guides and instructions. Explicit settings take precedence and later corrections update matching properties. The standalone `apa7` shortcut still works. For a demo, select Polish APA 7 with the sample manuscript alone. Inspect the heading, table borders and checked rules. Request `14 pt body text` and check that the table retains its formatting.
+**Formatting standard** starts empty. Select **APA 7** or **APA 7 (Polish)** to use it alone or with guides and instructions. Explicit settings take precedence and later corrections update matching properties. The standalone `apa7` shortcut still works. For a demo, select Polish APA 7 with the sample manuscript alone. Inspect the heading, table borders and checked rules. The browser test checks that a later body-text correction retains the table formatting.
 
 ### Reading the results
 
-Open a thumbnail to compare the original and formatted pages, zoom, drag or navigate with arrow keys. Escape returns to the thumbnail. Use **Show all** for longer documents. Download DOCX or PDF from the sticky controls.
+Open a thumbnail to compare the original and formatted pages, zoom, drag or navigate with arrow keys. Escape returns to the thumbnail. Use **Show all** for longer documents. After payment the sticky controls offer clean DOCX and PDF files.
 
 **What improved** groups every verified difference from the original by category and before/after values. Each item counts once. Cell changes count toward their table. **Needs attention** highlights unresolved issues. Expand individual categories for before/after details. **What we checked** groups results by status first and source second. Use **See what to check in Word** to find settings we could not confirm in the final file. Compare them with the listed targets and request a correction if needed. **No change needed** includes matching settings and cases where the original value was unknown. Missing original values do not count as verified fixes. A green check and **Fixed** mark verified changes. Restart the API worker for newly generated results to include rule outcomes. Earlier results without this evidence show **No change report for this version**. The report follows the selected revision through Undo and reload. The allowance tracks successful follow-up requests separately.
 
@@ -67,7 +66,7 @@ Run `pnpm exec vitest run tests/analysis.test.ts tests/consistency.test.ts tests
 
 The app defaults to Times New Roman 12 pt and double spacing for regular text. Check the [automatic properties](packages/instructions/src/presets.ts) and [manual guidance](packages/instructions/src/apa.ts) separately. Profiles target student papers. They cannot certify compliance or rewrite citations. Check upper-right page numbers, protected sections, titles, references and missing fonts before submitting.
 
-The demo recognizes these scripted instructions and specific blocks in the sample. Arbitrary instructions need live processing. The demo and the persistent development server below are separate. Bookmark the URL once processing starts. Open it in another tab of the same browser profile to see the latest result. Clearing cookies, deleting the session or stopping the temporary demo invalidates access. The first result from `Thesis.docx` downloads as `Thesis_formatMyWork_rev1.docx` and `Thesis_formatMyWork_rev1.pdf`. Each successful adjustment gets the next number. Repeat downloads and Undo keep the selected version’s number. Download PDF saves the current formatted render without the preview watermark. Check fonts and pagination against Word before submission. Each session allows ten successful follow-up requests. Undo does not replenish them. New sessions expire 14 days after creation, with cleanup while the worker runs. The result shows the local deadline. Earlier sessions retain their original expiry.
+The demo recognizes these scripted instructions and specific blocks in the sample. Arbitrary instructions need live processing. The demo and the persistent development server below are separate. Bookmark the URL once processing starts. Open it in another tab of the same browser profile to see the latest result. Clearing cookies, deleting the session or stopping the temporary demo invalidates access. After unlock, the first result from `Thesis.docx` downloads as `Thesis_formatMyWork_rev1.docx` and `Thesis_formatMyWork_rev1.pdf`. Each successful adjustment gets the next number. Repeat downloads and Undo keep the selected version’s number. Download PDF saves the current formatted render without the preview watermark. Check fonts and pagination against Word before submission. Each unlocked session allows ten successful follow-up requests. Undo does not replenish them. New sessions expire 14 days after creation, with cleanup while the worker runs. The result shows the local deadline. Earlier sessions retain their original expiry.
 
 ### Browser checks
 
@@ -79,7 +78,7 @@ Run `pnpm exec vitest run tests/manuscript.test.ts tests/extract.test.ts tests/p
 
 For the separate persistence tests, put PostgreSQL's `initdb`, `pg_ctl` and `psql` on PATH (tested with 18.4) and run `node --test tests/persistence.integration.ts` as a non-root user. This creates a disposable cluster under /tmp, listens on a private Unix socket, applies the migration, tests restart and removes its temporary files. It does not use a running database or require application credentials.
 
-Run `node --test tests/persistence.integration.ts tests/payments.integration.ts` with the same prerequisites for migration and offline purchase checks. The server payment service accepts a price map with optional PLN and EUR amounts in positive integer minor units. Omitted currencies are disabled. Only tests supply sample prices and a mock provider. No sale prices or checkout endpoints are configured. The current HTTP routes still allow unpaid edits and clean downloads pending P27.
+Run `node --test tests/persistence.integration.ts tests/payments.integration.ts` with the same prerequisites for migration and offline purchase checks. The server payment service accepts a price map with optional PLN and EUR amounts in positive integer minor units. Omitted currencies are disabled. Only tests supply sample prices and a mock provider. No sale prices or checkout endpoints are configured. The API defaults to live payment mode. The mock provider operates inside tests only. There is no HTTP unlock endpoint.
 
 The DOCX reader currently accepts Transitional DOCX with UTF-8 XML, up to 25 MiB compressed, 100 MiB expanded, 2048 entries, 12 MiB per XML part, depth 128 and 300,000 elements plus attributes. It rejects encrypted packages, signed packages, macros and external relationships other than inert hyperlinks. Guide limits are 20 files, 10 MiB each, 200 PDF pages and 20,000 blocks or 1 million characters per file. TXT must be UTF-8. These checks do not replace process isolation or renderer limits.
 
@@ -101,7 +100,13 @@ pnpm test:preview
 
 The default suite mocks the converter. The separate integration command launches the installed app under the project sandbox profile and writes synthetic PDFs to ignored `artifacts/preview/`. It requires a macOS terminal that allows launching sandbox-exec. Other platforms and failed sandbox launches produce an error. There is no unrestricted fallback.
 
-Use `prepareRevision(manuscript, candidate, operations)` from `@academy/preview` to validate and render one revision. Use the immutable original and an empty operation list for its original preview. `publishRevision(store, lease, manuscript, candidate, operations)` publishes the validated DOCX and PDF together. Pass missing font names to the read-only summary. The comparison covers explicit DOCX font names and observed PDF names, including subset prefixes. It cannot certify layout parity with Word. See [preview evidence and limits](docs/evidence/P10.md).
+Use `prepareRevision(manuscript, candidate, operations)` from `@academy/preview` to validate and render one revision. Use the immutable original and an empty operation list for its original preview. `publishRevision(store, lease, manuscript, candidate, operations)` publishes the validated DOCX and PDF together with two protected previews. Pass missing font names to the read-only summary. The comparison covers explicit DOCX font names and observed PDF names, including subset prefixes. It cannot certify layout parity with Word. See [preview evidence and limits](docs/evidence/P10.md).
+
+### Protected delivery
+
+Stop old API and worker processes before applying migration 008. Start the updated API and client together. Existing revisions without protected previews return 404 on preview requests. Their clean PDFs are never substituted. Pending unpaid edits from an older build are marked failed so the last successful result remains selected and a retry is possible after purchase within the attempt limit. The worker creates fresh image-only PDFs at 180 dpi with three translucent marks per page. Each render is limited to 500 pages, 240–4500 pixels per side, 8 megapixels per page and 32 megapixels per source image. The rasterizer allows 120 seconds per PDF and 64 MiB each for input and output. A failed preview prevents publication.
+
+Under `/api/revisions/:id/`, `preview` and `original-preview` serve only marked images in PDF format. The paid routes `download` and `download-pdf` serve the validated DOCX and clean formatted PDF. All require a live owner credential and current revision. Only a failed initial job can be retried while locked, with its stored settings. Run `pnpm exec vitest run tests/watermark.test.ts` for image checks and `node --test tests/api.integration.ts tests/persistence.integration.ts` for locked HTTP and storage checks.
 
 ## Layout and typography
 

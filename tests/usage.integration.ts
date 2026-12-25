@@ -1,3 +1,4 @@
+import { unlock } from "./fixtures/payment.ts"
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { openAIProvider } from "@academy/intelligence"
@@ -17,7 +18,7 @@ const cost = 40*100+40*10+20*125+12*500
 
 test("T13 usage, retry, privacy, authorization and concurrent reservations",async t=>{
   const pg = temporaryPostgres()
-  const store = new Store(pg.config,pg.root)
+  const store = new Store(pg.config,pg.root,"mock")
   const app = createApi(store,"openai",key)
   const disabled = createApi(store)
   t.after(async()=>{
@@ -42,7 +43,7 @@ test("T13 usage, retry, privacy, authorization and concurrent reservations",asyn
       .find(s=>s.step===task && s.outcome==="pending")
     assert.equal(pending?.reserved,(Buffer.byteLength(String(init.body))+1024)*125+8192*500)
     const result = task==="structure" ? {assignments:blocks.map(({id}:{id:string})=>({id,role:"unknown"}))}
-      : {presets:[],proposals:[],warnings:blocks.map(({id}:{id:string})=>({id,reason:"unsupported"}))}
+      : {presets:[],removals:[],clearStandard:[],proposals:[],warnings:blocks.map(({id}:{id:string})=>({id,reason:"unsupported"}))}
     return Response.json({status:"completed",usage,output:[{type:"message",role:"assistant",
       status:"completed",content:[{type:"output_text",text:JSON.stringify(result)}]}]})
   })
@@ -66,6 +67,7 @@ test("T13 usage, retry, privacy, authorization and concurrent reservations",asyn
   assert.equal(revision.state,"READY")
   assert.equal(revision.steps.filter(s=>s.attempt===2 && s.kind==="cache").length,calls)
   assert.deepEqual(revision.total,total)
+  await unlock(store,owner)
   const child = await store.enqueue(owner,settings,jobId)
   await workOnce(store,provider,undefined,policyFor(model,{ACADEMY_DOCUMENT_USD:"0"}))
   assert.equal(mock.mock.callCount(),calls)

@@ -3,16 +3,29 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
-import { chromium } from "playwright"
+import { chromium, type Page, type Response } from "playwright"
 import { createServer } from "vite"
 import { inspect } from "./comparison.ts"
 import { fixture } from "./fixtures/docx.ts"
 import { titleFixture } from "./fixtures/title.ts"
 import { brokenPdf, guidePdf, polishGuide, rtfGuide, rulesTable } from "./fixtures/guides.ts"
 import { localServer } from "./fixtures/local.ts"
+import { unlock } from "./fixtures/payment.ts"
 import { scriptedProvider } from "./fixtures/provider.ts"
 
 const sha = (bytes:Uint8Array) => createHash("sha256").update(bytes).digest("hex")
+
+// Only the test process can reach the mock payment provider.
+async function unlockBookmark(page:Page,api:Awaited<ReturnType<typeof localServer>>) {
+  const id = new URL(page.url()).searchParams.get("job")!
+  const cookie = (await page.context().cookies()).find(entry=>entry.name==="resume_"+id)
+  assert.ok(cookie?.httpOnly)
+  const {report} = await api.store.revision(cookie.value,id)
+  await unlock(api.store,cookie.value)
+  await page.reload()
+  await page.getByText("Both files are watermark-free.").waitFor()
+  return report
+}
 
 // Independent check of actual browser downloads, including table formatting after Undo.
 function verifyDocument(bytes:Uint8Array,size:number,minimal:boolean,italic=false) {
@@ -47,7 +60,7 @@ test("T09 browser journey with real previews, changes, Undo and current-only dow
       meter!.usage({input:100,cached:40,output:12})
       return provider.analyze(request)
     },
-  },usageKey)
+  },usageKey,"mock")
   t.after(()=>api.close())
   const web = await createServer({root:"apps/web",
     server:{host:"127.0.0.1",port:0,hmr:false,proxy:{"/api/":api.base}}})
@@ -115,6 +128,12 @@ test("T09 browser journey with real previews, changes, Undo and current-only dow
       }
     }
 
+    const assets:Response[] = []
+    function track(response:Response) {
+      if (/\/api\/revisions\/[^/]+\/(?:preview|original-preview|download|download-pdf)$/.test(response.url()))
+        assets.push(response)
+    }
+    page.on("response",track)
     await page.goto(web.resolvedUrls!.local[0]!)
     await button("Format document").waitFor()
     assert.equal(await page.title(),"Format My Work | Thesis and Paper Formatting for Word")
@@ -168,7 +187,11 @@ test("T09 browser journey with real previews, changes, Undo and current-only dow
     assert.ok(structure>0)
     const expires = await page.locator("time").getAttribute("datetime")
     assert.ok(expires && Math.abs(Date.parse(expires)-Date.now()-14*86400000)<120000)
-    const initial = await download(1,14,false)
+    await visible("One payment unlocks watermark-free downloads")
+    for (const name of ["Download DOCX","Download PDF","Apply changes","Undo"])
+      assert.ok(await button(name).isDisabled())
+    assert.ok(await page.getByLabel("Request changes").isDisabled())
+    assert.ok(await button("Delete session").isEnabled())
     await button("Open page 1").click()
     await button("Next page").click()
     const formatted = canvas("Formatted page 2")
@@ -182,6 +205,7 @@ test("T09 browser journey with real previews, changes, Undo and current-only dow
     const width = (await original.boundingBox())!.width
     await button("Zoom in").click()
     await page.waitForFunction(w=>document.querySelector("dialog canvas")!.getBoundingClientRect().width>w,width)
+    await page.screenshot({path:"artifacts/browser/original-table-zoom.png"})
     await button("Zoom out").click()
     await button("Previous page").click()
     await canvas("Original page 1").waitFor()
@@ -189,18 +213,39 @@ test("T09 browser journey with real previews, changes, Undo and current-only dow
     await canvas("Formatted page 1").waitFor()
 
     await button("Close preview").click()
+    page.off("response",track)
+    assert.deepEqual(assets.map(r=>r.url().split("/").at(-1)),["preview","original-preview"])
+    const hashes = await Promise.all(assets.map(async r=>{
+      assert.equal(r.headers()["cache-control"],"private, no-store")
+      return sha(await r.body())
+    }))
+    const report = await unlockBookmark(page,api)
+    assert.deepEqual(hashes,[report.watermarkedHash,report.originalWatermarkedHash])
+    for (const hash of hashes) {
+      assert.notEqual(hash,report.previewHash)
+      assert.notEqual(hash,report.originalPreviewHash)
+    }
+    await count(0)
+    const initial = await download(1,14,false)
     const [pdf,response] = await Promise.all([
       page.waitForEvent("download"),
-      page.waitForResponse(r=>r.url().endsWith("/preview")),
+      page.waitForResponse(r=>r.url().endsWith("/download-pdf")),
       button("Download PDF").click(),
     ])
     assert.equal(pdf.suggestedFilename(),"Próba_formatMyWork_rev1.pdf")
-    assert.equal(sha(await readFile(await pdf.path())),sha(await response.body()))
+    assert.equal(sha(await readFile(await pdf.path())),report.previewHash)
+    assert.equal(sha(await response.body()),report.previewHash)
     await change("12 pt body text and minimal table borders",1)
     assert.equal(await total(),"3 items formatted")
     assert.match(await page.locator(".improvements").innerText(),/2 tables/)
     await toggleSettings()
     await page.locator(".checks").getByText(/Minimal/).first().waitFor()
+    await button("Open page 2").click()
+    await canvas("Formatted page 2").waitFor()
+    await button("Zoom in").click()
+    await canvas("Formatted page 2").waitFor()
+    await page.screenshot({path:"artifacts/browser/minimal-table-zoom.png"})
+    await button("Close preview").click()
     const first = await download(2,12,true)
     await change("14 pt body text",2)
     const second = await download(3,14,true)
@@ -280,7 +325,7 @@ test("T09 browser journey with real previews, changes, Undo and current-only dow
     await admin.locator("details").getByText("Resolve conflict",{exact:true}).waitFor()
     const conflict = admin.locator(".panel.scroll tr").filter({hasText:"Resolve conflict"})
     assert.equal(await conflict.locator("td").last().innerText(),"$0.00004")
-    assert.equal(await admin.locator("details[open] .success").count(),structure+2+6)
+    assert.equal(await admin.locator("details[open] .success").count(),structure+2+7)
     assert.equal(await admin.locator("details").count(),5)
     assert.equal(await admin.locator("details[open]").count(),1)
     await admin.locator("summary").nth(1).click()
@@ -383,6 +428,8 @@ test("T09 browser journey with real previews, changes, Undo and current-only dow
     await paragraphs.click()
     assert.equal(await page.locator(".improvement[open]").count(),1)
     assert.equal(await page.locator(".improvement[open] .fixed").count(),await page.locator(".improvement[open] .diff").count())
+    assert.ok(await page.getByLabel("Request changes").isDisabled())
+    await unlockBookmark(page,api)
     await page.getByLabel("Request changes").focus()
     assert.ok(await page.locator("#changes").evaluate(e=>e===document.activeElement))
     await page.setViewportSize({width:1440,height:960})
@@ -401,7 +448,7 @@ test("T09 browser journey with real previews, changes, Undo and current-only dow
 })
 
 test("P18 title-page boundaries in Chromium, DOCX and the rendered PDF",async t=>{
-  const api = await localServer(scriptedProvider())
+  const api = await localServer(scriptedProvider(),undefined,"mock")
   t.after(()=>api.close())
   const web = await createServer({root:"apps/web",
     server:{host:"127.0.0.1",port:0,hmr:false,proxy:{"/api/":api.base}}})
@@ -446,6 +493,7 @@ test("P18 title-page boundaries in Chromium, DOCX and the rendered PDF",async t=
     else await page.getByLabel("Instructions",{exact:true}).fill("12 pt body")
     await button("Format document").click()
     await count(0)
+    await unlockBookmark(page,api)
     async function verify(size:number,revision="initial") {
       const single = boundary==="single"
       const unsafe = boundary==="ambiguous"

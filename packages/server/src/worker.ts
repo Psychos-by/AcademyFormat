@@ -6,7 +6,7 @@ import { docxCapabilities, openManuscript } from "@academy/docx"
 import { extractGuides } from "@academy/instructions"
 import { AnalysisFailure, AnalysisSession, type AnalysisProvider } from "@academy/intelligence"
 import type { Store } from "@academy/persistence"
-import { prepareRevision } from "@academy/preview"
+import { prepareRevision, protectPreviews } from "@academy/preview"
 
 const digest = (data:Uint8Array | string) => createHash("sha256").update(data).digest("hex")
 
@@ -104,10 +104,12 @@ export async function workOnce(store:Store, provider:AnalysisProvider, render = 
     if (digest(document)!==expected || metadata.documentHash!==expected || digest(preview)!==metadata.previewHash ||
         digest(before.document)!==report.originalHash || before.documentHash!==report.originalHash ||
         digest(before.preview)!==before.previewHash) throw Error("Artifact mismatch")
+    await advance("watermark")
+    const pair = await protectPreviews(output,before,async ()=>active && await store.renew(lease))
     await advance("publication")
     if (!active) throw Error("Unavailable")
-    await store.publish(lease,document,preview,{originalPreview:before.preview,
-      report:{...report,operations,comparison,...metadata,originalPages:before.pages,originalPreviewHash:before.previewHash}})
+    await store.publish(lease,document,preview,{...pair,
+      report:{...report,operations,comparison,...metadata,...pair.report}})
     // Publication settles its step atomically with the READY state.
   } catch (error) {
     await finish?.(false)

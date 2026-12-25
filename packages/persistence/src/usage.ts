@@ -7,7 +7,7 @@ type Tokens = {input:number,cached:number,output:number}
 type Entry = {step:string,kind:"local"|"offline"|"cache"|"openai",model?:string,
   pricing?:Pricing,reserve?:number,limits?:Limits}
 
-export async function beginStep(db:PoolClient,lease:string,entry:Entry) {
+export async function beginStep(db:PoolClient,lease:string,entry:Entry,mode:string) {
   const {step,kind,model,pricing,limits={},reserve=0} = entry
   const paid = kind==="openai"
   // Serialize budget checks and reservations, never the network operation.
@@ -16,7 +16,8 @@ export async function beginStep(db:PoolClient,lease:string,entry:Entry) {
     SELECT r.id,r.session_id,r.attempts,(clock_timestamp() AT TIME ZONE 'UTC')::date::text AS day
     FROM revisions r JOIN sessions s ON s.id=r.session_id
     WHERE lease=$1 AND lease_until>clock_timestamp() AND NOT revoked AND expires_at>clock_timestamp()
-    FOR UPDATE OF s,r`,[lease])).rows[0]
+      AND (r.parent_id IS NULL OR paid_order(s.id,$2))
+    FOR UPDATE OF s,r`,[lease,mode])).rows[0]
   if (!job) throw Error("Unavailable")
   let blocked = false
   if (paid && Object.keys(limits).length) {
