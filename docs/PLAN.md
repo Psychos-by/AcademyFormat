@@ -4,15 +4,14 @@ Read [agent instructions](../AGENTS.md), [scope](MVP.md), [contracts and decisio
 
 ## Current handoff
 
-Updated 2026-12-24. **P19 is implemented and verified locally in LibreOffice Writer. Desktop Word refresh remains BLOCKED.** The synthetic three-page download pair is reproducible with [the local checks](../README.md#editable-contents). No release cases promoted.
+Updated 2026-12-25 against `b6b2b1e`. **P19 is complete locally.** LibreOffice Writer refreshed all five entries after a heading was renamed and moved to page 4. The saved DOCX reopened with one editable field and matching PDF destinations. See the [local checks](../README.md#editable-contents). Desktop Word and Zotero remain part of P22. No formal release checks promoted.
 
-Next verify the generated field in desktop Word using the README edit, refresh and reopen steps. Record actual pagination and the Word build before closing P19. P20 is the next independent task while Word remains unavailable.
+Next start **P20** by checking Docker Compose and Linux renderer prerequisites from a clean setup.
 
 ## Open tasks
 
 | ID | Task | Status | Depends on | Remaining work |
 |---|---|---|---|---|
-| P19 | Generate a Word table of contents | BLOCKED | P13i | Local generation, PDF and Writer checks passed. Desktop Word is unavailable for required refresh verification. |
 | P20 | Prepare VPS deployment | TODO | P13h | Verify Docker Compose and Linux rendering from a clean setup. |
 | P21 | Audit APA coverage | BLOCKED | P13k | The full APA Publication Manual is unavailable. |
 | P22 | Verify the release candidate | TODO | P16, P17, P18, P19, P20 | Run T01–T13 and record evidence for the candidate. |
@@ -20,7 +19,7 @@ Next verify the generated field in desktop Word using the README edit, refresh a
 ### Completion criteria
 
 - **P18 · Title page (F04, T02, T09, T12).** Reproduce the 2026-12-20 failure with a short unstyled title followed by an introduction. Preserve title content and typography, allow page setup and display the reminder. Check missing, existing and ambiguous boundaries in DOCX, PDF and the browser. Avoid duplicate breaks. Required before release.
-- **P19 · Contents (T05, T12).** Use heading levels 1–3 for an explicit note or guide request. Preserve existing and manual contents, warn on ambiguity and prevent duplicates. Validate the field, verify PDF page numbers and refresh in Word.
+- **P19 · Contents (T05, T12).** Use heading levels 1–3 for an explicit note or guide request. Preserve existing and manual contents, warn on ambiguity and prevent duplicates. Validate the field, verify PDF page numbers and refresh in LibreOffice Writer locally. Repeat in desktop Word for P22.
 - **P20 · Deployment (T01–T11, T13).** Document startup, limits, isolation, expiry, provider disclosure and error handling. Verify Linux fonts and rendering, build failure fixture E and link automated clean-run evidence.
 - **P21 · Standards (F09, T06).** Obtain the full manual and compare both current APA profiles and their guidance clause by clause. Check gaps identified in the earlier v2 review against the current catalog (v5 at handoff). Implement missing supported rules and document exceptions. The public checklist alone cannot establish full compliance.
 - **P22 · Release (T01–T13).** Check the release build with synthetic live OpenAI requests, desktop Word and Zotero. Compare previews and downloads, record limitations and complete the release record. Do not release with unverified required cases.
@@ -87,6 +86,7 @@ Record outcomes per case as PASS, FAIL, BLOCKED or NOT RUN. Link the candidate r
 | R02 | DONE | P13k | Review generated Polish paper and actual APA 7 result for formatting and structural gaps. | [Audit](APA7-RESULT-AUDIT.md), 2026-12-18 log |
 | P16 | DONE | P13z | Verify informal notes, guide attribution, inferred style switches and withdrawals against live proposals and downloaded DOCX. | tests/instructions.live.test.ts, tests/analysis.test.ts, 2026-12-22 P16 log |
 | P18 | DONE | P13q | Separate leading title pages, preserve layout and check revisions in DOCX, PDF, Chromium and LibreOffice Writer. | `0ff37fe`, D27, tests/title-writer.integration.ts and 2026-12-22 logs. Desktop Word remains in P22. |
+| P19 | DONE | P13i | Generate one requested editable TOC, preserve existing contents, check PDF destinations and refresh after editing in Writer. | `b6b2b1e`, D28, tests/toc-writer.integration.ts and 2026-12-24 and 2026-12-25 logs. Desktop Word remains in P22. |
 | P17 | DONE | P13k | Verify live structure across chunks, native heading depth, chapter and prose targeting, post-heading indentation, uncertain content and follow-up reuse. | tests/structure.live.test.ts, tests/{openai,summary}.test.ts, 2026-12-22 P17 live and offline logs |
 
 ## Session log
@@ -417,3 +417,9 @@ Append a short entry for every working session. Keep the latest actionable state
 - Native `pnpm test:api` passed both tests. Repeated `node --test --test-name-pattern=P19 tests/api.integration.ts` after the final changes. A stripped of its field produced one TOC for a Polish note and separately for a TXT guide. Checked both downloads against PDF body pages, the no-request control, an unrelated adjustment and exact Undo hashes.
 - Native `pnpm test:preview` passed six checks including tables and three-level contents. Inspected page 2 with `pdftoppm -png -singlefile -scale-to 750 -f 2 artifacts/preview/toc.pdf /tmp/p19view`. Writer opened one index. Its first refresh and DOCX round trip lost the preceding manual break, moving the headings back a page. Isolated that boundary outside the field. Final `node --test tests/toc-writer.integration.ts` passed with fontconfig cache warnings. Writer changed Bibliografia to Literatura, refreshed, saved and reopened with entries on pages 2, 3, 3, 3 and 3.
 - Reviewed the diff and ran `git diff --check` and `git diff --cached --check`. The browser suite was skipped because download coverage ran via HTTP and notices via summary tests. No Microsoft Word installation in Applications or result from `mdfind 'kMDItemCFBundleIdentifier == "com.microsoft.Word"'`. Nonstandard manual layouts, automatic numbering and reflow remain risks. Next run the desktop Word steps above. T05 and T12 release checks remain NOT RUN.
+
+### 2026-12-25 — P19 local Writer verification
+
+- Used LibreOffice Writer as requested for the local P19 check, following P18. Updated tests/toc-writer.integration.ts, README.md, docs/ACCEPTANCE.md and docs/PLAN.md. Application code is unchanged.
+- `/Applications/LibreOffice.app/Contents/MacOS/soffice --version` reported 26.8.3.1. Native `node --test tests/toc-writer.integration.ts` passed with fontconfig cache warnings. Writer recognized a single three-level index. Initial PDF entries matched pages 2, 3, 3, 3 and 3. Renamed Bibliografia to Literatura, forced a page break before it, updated the index and saved DOCX. Verified one field, two visible occurrences of the new heading and no old heading. Reopened in Writer and verified the four-page PDF entries against the heading text and destinations on pages 2, 3, 3, 3 and 4.
+- `pnpm check` passed type checking and 258 offline tests. Three paid tests remained disabled. Reviewed the diff and ran `git diff --check` and `git diff --cached --check`. No new browser or API run for this test-only change. Word may paginate differently. Desktop Word and Zotero remain unverified for P22 and T12 remains NOT RUN. Next check P20 Linux deployment prerequisites.

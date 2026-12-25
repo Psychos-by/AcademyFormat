@@ -13,7 +13,11 @@ test("P19 Writer edits a heading and regenerates the index before saving DOCX",a
   const dir = await mkdtemp("/private/tmp/academy-toc-")
   t.after(()=>rm(dir,{recursive:true,force:true}))
   const {manuscript,ops,output} = await previewToc()
-  const {document} = await prepareRevision(manuscript,output,ops)
+  const {document,preview} = await prepareRevision(manuscript,output,ops)
+  const entries = ["Streszczenie","Wstęp","1. Metoda","1.1. Dane","Bibliografia"].map((text,i)=>({text,page:i ? 3 : 2}))
+  const initial = await inspectPdf(preview,entries)
+  assert.equal(initial.pages,3)
+  assert.deepEqual(initial.headingPages,[2,3,3,3,3])
   await writeFile(join(dir,"source.docx"),document)
   const url = pathToFileURL(dir).href
   function writer(...args:string[]) {
@@ -37,6 +41,7 @@ Sub RefreshSynthetic
   cursor.gotoPreviousParagraph(False)
   cursor.gotoEndOfParagraph(True)
   cursor.String = "Literatura"
+  cursor.BreakType = com.sun.star.style.BreakType.PAGE_BEFORE
   doc.DocumentIndexes.getByIndex(0).update()
   Dim args(0) As New com.sun.star.beans.PropertyValue
   args(0).Name = "FilterName"
@@ -52,7 +57,8 @@ End Sub
   assert.equal(xml.replace(/<[^>]+>/g,"").match(/Literatura/g)?.length,2)
   assert.doesNotMatch(xml,/Bibliografia/)
   writer("--convert-to","pdf","edited.docx")
-  const entries = ["Streszczenie","Wstęp","1. Metoda","1.1. Dane","Literatura"].map((text,i)=>({text,page:i ? 3 : 2}))
+  entries[4] = {text:"Literatura",page:4}
   const result = await inspectPdf(await readFile(join(dir,"edited.pdf")),entries)
-  assert.deepEqual(result.headingPages,[2,3,3,3,3])
+  assert.equal(result.pages,4)
+  assert.deepEqual(result.headingPages,[2,3,3,3,4])
 })

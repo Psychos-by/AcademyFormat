@@ -42,6 +42,10 @@ Use independent expected values. Check saved XML and relationships in addition t
 - Expand and collapse five-page thumbnails. Check swipe, arrows, zoom, pan, original switch, Escape and focus return. Verify one page scroll, sticky downloads, one expandable rule list with actual outcomes, no internal panels and no APA manual.
 - On desktop and a narrow phone, verify the result, category counts and actionable review items are easy to find before download. Check keyboard access to details, comparison, request form, Undo and both downloads. Verify the title-page reminder appears once when applicable. Do not offer unreliable page links after repagination.
 
+### T05 and T12 — editable contents (P19)
+
+For local P19 verification, open the generated DOCX in LibreOffice Writer, rename a heading and move it to another page. Refresh the index, save and reopen the DOCX. Verify one field and compare each visible entry with the actual PDF heading and page. Repeat in desktop Word for T12 during P22.
+
 ### T02, T09 and T12 — mandatory title-page separation (P18)
 
 For local P18 verification use LibreOffice Writer to compare the exported DOCX files with the PDF previews and check pagination after editing, saving and reopening copies. Repeat in desktop Word for T12 during P22.
